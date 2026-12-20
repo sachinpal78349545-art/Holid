@@ -75,7 +75,9 @@ if (!rawPort && !isBuild) {
 }
 
 const port = rawPort ? Number(rawPort) : 3000;
-const basePath = "./";
+
+// ✅ Vercel root domain ke liye base "/" hona chahiye
+const basePath = "/";
 
 export default defineConfig({
   base: basePath,
@@ -109,7 +111,6 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
-    // ✅ Security: Source Maps बंद करें (production में)
     sourcemap: false,
   },
   server: {
@@ -127,10 +128,9 @@ export default defineConfig({
       strict: true,
       deny: ["**/.*"],
     },
-    // ✅ Proxy – API requests ko backend (server.mjs) पर forward करें
     proxy: {
       '/api': {
-        target: 'http://localhost:8080', // backend server port
+        target: 'http://localhost:8080',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
