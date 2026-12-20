@@ -4,9 +4,10 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
-// ✅ Fallback PORT & BASE_PATH
 const port = Number(process.env.PORT) || 20257;
-const basePath = process.env.BASE_PATH || "/galaxy-admin/";
+
+// ✅ Vercel root domain ke liye base "/" hona chahiye
+const basePath = process.env.BASE_PATH || "/";
 
 export default defineConfig({
   base: basePath,
@@ -14,8 +15,6 @@ export default defineConfig({
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),
-    // (Optional) Replit‑specific plugins – temporary disabled to avoid errors
-    // You can add them back later if needed
   ],
   resolve: {
     alias: {
