@@ -4,13 +4,14 @@ import { getDatabase } from "firebase/database";
 import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "demo-api-key",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "demo.firebaseapp.com",
-  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL || "https://demo.firebaseio.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "demo-project",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "demo.appspot.com",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "000000000000",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:000000000000:web:demo",
+  apiKey: "AIzaSyACJvjNecVmc-ooULC99pjlu6slWiQz_3o",
+  authDomain: "chalotalk-67106.firebaseapp.com",
+  databaseURL: "https://chalotalk-67106-default-rtdb.firebaseio.com",
+  projectId: "chalotalk-67106",
+  storageBucket: "chalotalk-67106.firebasestorage.app",
+  messagingSenderId: "767922030084",
+  appId: "1:767922030084:web:f8f1664a9685832faf5751",
+  measurementId: "G-QV3K0F55YZ",
 };
 
 export const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
