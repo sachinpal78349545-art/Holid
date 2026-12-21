@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.galaxy.voicechat',
-  appName: 'Galaxy Voice Chat',
+  appName: 'Nimo Chat',
   webDir: 'dist/public',
   android: {
     allowMixedContent: true,
@@ -11,11 +11,11 @@ const config: CapacitorConfig = {
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 2000,
+      launchShowDuration: 1500,
       launchAutoHide: true,
-      backgroundColor: '#1A0F2E',
+      backgroundColor: '#F2EAFF',
       androidSplashResourceName: 'splash',
-      androidScaleType: 'CENTER_INSIDE',
+      androidScaleType: 'CENTER_CROP',
       showSpinner: false,
       splashFullScreen: true,
       splashImmersive: true,
