@@ -1,26 +1,29 @@
 {
-  "short_name": "Galaxy",
-  "name": "Galaxy Voice Chat",
+  "short_name": "Nimo Chat",
+  "name": "Nimo Chat",
+  "description": "Nimo Chat - Voice Rooms, Friends, Gifts & Fun",
   "icons": [
     {
-      "src": "logo.png",
+      "src": "/nimo-logo.png",
       "sizes": "64x64 32x32 24x24 16x16",
       "type": "image/png"
     },
     {
-      "src": "logo.png",
+      "src": "/nimo-logo.png",
       "type": "image/png",
-      "sizes": "192x192"
+      "sizes": "192x192",
+      "purpose": "any maskable"
     },
     {
-      "src": "logo.png",
+      "src": "/nimo-logo.png",
       "type": "image/png",
-      "sizes": "512x512"
+      "sizes": "512x512",
+      "purpose": "any maskable"
     }
   ],
-  "start_url": ".",
+  "start_url": "/",
   "display": "standalone",
-  "theme_color": "#1A0F2E",
-  "background_color": "#1A0F2E",
+  "theme_color": "#7c3aed",
+  "background_color": "#F2EAFF",
   "orientation": "portrait"
 }
