@@ -1,4 +1,4 @@
-// src/pages/AuthPage.tsx – Nimo Chat Auth (ID + Google + Email + Phone)
+// src/pages/AuthPage.tsx – Nimo Chat Auth (1st Google Login, 2nd Id Login)
 import React, { useState } from "react";
 import {
   GoogleAuthProvider,
@@ -28,7 +28,6 @@ export default function AuthPage({ onDone }: Props) {
   const [otpSent, setOtpSent] = useState(false);
   const [otpLoading, setOtpLoading] = useState(false);
 
-  // Terms Bottom-Sheet States
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
@@ -226,7 +225,7 @@ export default function AuthPage({ onDone }: Props) {
       style={{
         width: "100%",
         minHeight: "100vh",
-        backgroundImage: "url('/login-bg.png')",
+        backgroundImage: "url('/login-bg.jpg')",
         backgroundSize: "cover",
         backgroundPosition: "center",
         backgroundColor: "#F2EAFF",
@@ -245,7 +244,7 @@ export default function AuthPage({ onDone }: Props) {
         .nimo-input::placeholder { color: rgba(76, 29, 149, 0.45); }
       `}</style>
 
-      {/* TOP HEADER AREA */}
+      {/* TOP HEADER */}
       <div style={{ width: "100%", display: "flex", justifyContent: "flex-end", zIndex: 5 }}>
         {mode !== "main" && backBtn}
         <button
@@ -273,7 +272,7 @@ export default function AuthPage({ onDone }: Props) {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: 20,
+          gap: 26,
           zIndex: 2,
           margin: "auto 0",
         }}
@@ -317,63 +316,9 @@ export default function AuthPage({ onDone }: Props) {
               </p>
             </div>
 
-            {/* Feature Badges */}
-            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
-              {[
-                { icon: "🎙️", text: "Live voice rooms with real people" },
-                { icon: "🌟", text: "Level up, earn coins & VIP badges" },
-              ].map((f) => (
-                <div
-                  key={f.text}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    background: "rgba(255,255,255,0.68)",
-                    backdropFilter: "blur(10px)",
-                    border: "1px solid rgba(255,255,255,0.85)",
-                    borderRadius: 18,
-                    padding: "10px 14px",
-                    boxShadow: "0 4px 14px rgba(100,60,180,0.08)",
-                  }}
-                >
-                  <span style={{ fontSize: 19 }}>{f.icon}</span>
-                  <span style={{ fontSize: 12.5, color: "#4c1d95", fontWeight: 600 }}>{f.text}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Actions Stack */}
-            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 12, alignItems: "center" }}>
-              {/* ID LOGIN (Custom Red Image Button) */}
-              <button
-                onClick={() => checkTermsAndExecute(() => setMode("email-login"))}
-                disabled={loading}
-                style={{
-                  width: "100%",
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  cursor: loading ? "not-allowed" : "pointer",
-                  active: { transform: "scale(0.96)" } as any,
-                }}
-              >
-                <img
-                  src="/btn-id-login.png"
-                  alt="Id Login"
-                  style={{
-                    width: "100%",
-                    maxWidth: 290,
-                    height: "auto",
-                    objectFit: "contain",
-                    display: "block",
-                    margin: "0 auto",
-                    filter: "drop-shadow(0 8px 18px rgba(220,38,38,0.22))",
-                  }}
-                />
-              </button>
-
-              {/* GOOGLE LOGIN (Custom Transparent Image Button) */}
+            {/* Actions Stack (1st Google Login, 2nd Id Login) */}
+            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14, alignItems: "center" }}>
+              {/* 1. GOOGLE LOGIN */}
               <button
                 onClick={() => checkTermsAndExecute(signInWithGoogle)}
                 disabled={loading}
@@ -401,101 +346,37 @@ export default function AuthPage({ onDone }: Props) {
                 />
               </button>
 
-              {/* Secondary Links: Signup & Phone */}
-              <div style={{ display: "flex", gap: 10, width: "100%", marginTop: 4 }}>
-                <button
-                  onClick={() => checkTermsAndExecute(() => setMode("email-signup"))}
-                  style={{
-                    flex: 1,
-                    height: 42,
-                    borderRadius: 21,
-                    border: "1px solid rgba(124,58,237,0.25)",
-                    background: "rgba(255,255,255,0.55)",
-                    color: "#5b21b6",
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  ✉️ Sign Up
-                </button>
-                <button
-                  onClick={() => checkTermsAndExecute(() => setMode("phone"))}
-                  style={{
-                    flex: 1,
-                    height: 42,
-                    borderRadius: 21,
-                    border: "1px solid rgba(124,58,237,0.25)",
-                    background: "rgba(255,255,255,0.55)",
-                    color: "#5b21b6",
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  📱 Phone
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* ==================== EMAIL SIGNUP ==================== */}
-        {mode === "email-signup" && (
-          <>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 42, marginBottom: 6 }}>🚀</div>
-              <h2 style={{ fontSize: 23, fontWeight: 900, margin: 0, color: "#3b0764" }}>Create Account</h2>
-              <p style={{ color: "#6d28d9", fontSize: 13, marginTop: 4, fontWeight: 600 }}>
-                Join Nimo Chat community
-              </p>
-            </div>
-            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
-              <input
-                className="nimo-input"
-                style={inputStyle}
-                placeholder="Your Name"
-                value={nameVal}
-                onChange={(e) => setNameVal(e.target.value)}
-              />
-              <input
-                className="nimo-input"
-                style={inputStyle}
-                placeholder="Email"
-                type="email"
-                value={emailVal}
-                onChange={(e) => setEmailVal(e.target.value)}
-              />
-              <input
-                className="nimo-input"
-                style={inputStyle}
-                placeholder="Password (min 6 chars)"
-                type="password"
-                value={passwordVal}
-                onChange={(e) => setPasswordVal(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleEmailSignup()}
-              />
+              {/* 2. ID LOGIN */}
               <button
-                onClick={handleEmailSignup}
+                onClick={() => checkTermsAndExecute(() => setMode("email-login"))}
                 disabled={loading}
-                style={primaryBtnStyle}
-              >
-                {loading ? "Creating..." : "Sign Up"}
-              </button>
-              <button
-                onClick={() => {
-                  setMode("email-login");
-                  setError("");
+                style={{
+                  width: "100%",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  cursor: loading ? "not-allowed" : "pointer",
                 }}
-                style={linkBtnStyle}
               >
-                Already have an account? Log in
+                <img
+                  src="/btn-id-login.png"
+                  alt="Id Login"
+                  style={{
+                    width: "100%",
+                    maxWidth: 290,
+                    height: "auto",
+                    objectFit: "contain",
+                    display: "block",
+                    margin: "0 auto",
+                    filter: "drop-shadow(0 8px 18px rgba(220,38,38,0.22))",
+                  }}
+                />
               </button>
             </div>
           </>
         )}
 
-        {/* ==================== EMAIL LOGIN ==================== */}
+        {/* ==================== EMAIL LOGIN (via Id Login) ==================== */}
         {mode === "email-login" && (
           <>
             <div style={{ textAlign: "center" }}>
@@ -530,103 +411,14 @@ export default function AuthPage({ onDone }: Props) {
               >
                 {loading ? "Logging in..." : "Log In"}
               </button>
-              <button
-                onClick={() => {
-                  setMode("email-signup");
-                  setError("");
-                }}
-                style={linkBtnStyle}
-              >
-                Don't have an account? Sign up
-              </button>
             </div>
-          </>
-        )}
-
-        {/* ==================== PHONE LOGIN ==================== */}
-        {mode === "phone" && (
-          <>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 42, marginBottom: 6 }}>📱</div>
-              <h2 style={{ fontSize: 23, fontWeight: 900, margin: 0, color: "#3b0764" }}>
-                {otpSent ? "Enter Code" : "Phone Login"}
-              </h2>
-              <p style={{ color: "#6d28d9", fontSize: 13, marginTop: 4, fontWeight: 600, lineHeight: 1.4 }}>
-                {otpSent ? `We sent a code to ${phone}` : "Enter your phone number to get started"}
-              </p>
-            </div>
-            {!otpSent ? (
-              <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
-                <input
-                  className="nimo-input"
-                  style={{ ...inputStyle, textAlign: "center", fontSize: 16, letterSpacing: 1 }}
-                  placeholder="+91 XXXXX XXXXX"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  type="tel"
-                />
-                <button
-                  onClick={handleSendOTP}
-                  disabled={otpLoading}
-                  style={primaryBtnStyle}
-                >
-                  {otpLoading ? "Sending..." : "Send Code"}
-                </button>
-              </div>
-            ) : (
-              <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14 }}>
-                <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-                  {[0, 1, 2, 3, 4, 5].map((i) => (
-                    <input
-                      key={i}
-                      maxLength={1}
-                      value={otpCode[i] || ""}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val.length <= 1 && /^\d*$/.test(val)) {
-                          const newCode = otpCode.split("");
-                          newCode[i] = val;
-                          setOtpCode(newCode.join(""));
-                          if (val && i < 5) {
-                            const next = e.target.nextElementSibling as HTMLInputElement;
-                            next?.focus();
-                          }
-                        }
-                      }}
-                      style={{
-                        width: 44,
-                        height: 50,
-                        borderRadius: 12,
-                        border: "1.5px solid rgba(124,58,237,0.35)",
-                        background: "rgba(255,255,255,0.85)",
-                        color: "#3b0764",
-                        fontSize: 20,
-                        fontWeight: 800,
-                        textAlign: "center",
-                        outline: "none",
-                      }}
-                    />
-                  ))}
-                </div>
-                <button
-                  onClick={handleVerifyOTP}
-                  disabled={otpLoading}
-                  style={primaryBtnStyle}
-                >
-                  {otpLoading ? "Verifying..." : "Verify"}
-                </button>
-                <p style={{ fontSize: 12, color: "#6d28d9", textAlign: "center", margin: 0, fontWeight: 600 }}>
-                  Demo mode: any 6-digit code works
-                </p>
-              </div>
-            )}
           </>
         )}
 
         {errorBox}
       </div>
 
-      {/* FOOTER TERMS CHECKBOX */}
+      {/* FOOTER TERMS */}
       <div
         style={{
           display: "flex",
@@ -717,7 +509,6 @@ export default function AuthPage({ onDone }: Props) {
         </button>
       </div>
 
-      {/* OVERLAY */}
       {showTermsModal && (
         <div
           onClick={() => setShowTermsModal(false)}
@@ -760,14 +551,4 @@ const primaryBtnStyle: React.CSSProperties = {
   cursor: "pointer",
   marginTop: 4,
   boxShadow: "0 6px 18px rgba(124,58,237,0.25)",
-};
-
-const linkBtnStyle: React.CSSProperties = {
-  background: "none",
-  border: "none",
-  cursor: "pointer",
-  color: "#5b21b6",
-  fontSize: 13,
-  fontWeight: 700,
-  padding: 8,
 };
