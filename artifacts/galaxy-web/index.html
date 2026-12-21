@@ -4,48 +4,147 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     
-    <link rel="manifest" href="./manifest.json" />
+    <link rel="manifest" href="/manifest.json" />
 
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#1A0F2E" />
+    <meta name="theme-color" content="#7c3aed" />
 
-    <meta name="description" content="Galaxy Voice Chat - Find your voice, find your galaxy" />
-    <meta property="og:title" content="Galaxy Voice Chat" />
-    <meta property="og:description" content="Live voice rooms, gifts, leaderboards & community. Find your voice, find your galaxy." />
-    <meta property="og:image" content="/logo.png" />
+    <meta name="description" content="Nimo Chat - Voice Rooms, Friends, Gifts & Fun" />
+    <meta property="og:title" content="Nimo Chat" />
+    <meta property="og:description" content="Live voice rooms, gifts, leaderboards & community. Join Nimo Chat now!" />
+    <meta property="og:image" content="/nimo-logo.png" />
     <meta property="og:type" content="website" />
     
-    <title>Galaxy Voice Chat</title>
-    <link rel="icon" href="/logo.png" type="image/png" />
-    <link rel="apple-touch-icon" href="/logo.png" />
+    <title>Nimo Chat</title>
+    <link rel="icon" href="/nimo-logo.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/nimo-logo.png" />
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
     <style>
-      /* Browser ke default scrolling aur bounce ko jad se khatam karne ke liye */
+      /* Browser ke default scrolling aur bounce ko lock karne ke liye */
       html, body {
         margin: 0;
         padding: 0;
         width: 100%;
         height: 100%;
         overflow: hidden !important;
-        position: fixed; /* Poora page lock taaki keyboard wallpaper na hila sake */
-        overscroll-behavior: none; /* Rubber-band effect band */
+        position: fixed;
+        overscroll-behavior: none;
         -webkit-overflow-scrolling: touch;
-        background-color: #080412; /* Fallback color */
+        background-color: #080412;
       }
       #root {
         height: 100%;
         width: 100%;
       }
+
+      /* ================= NIMO CHAT SPLASH SCREEN ================= */
+      #nimo-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 999999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: url('/login-bg.png') center/cover no-repeat, #f2eaff;
+        transition: opacity 0.45s ease, visibility 0.45s ease;
+      }
+      #nimo-splash.hide {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      #nimo-splash .nimo-logo {
+        width: 124px;
+        height: 124px;
+        border-radius: 30px;
+        object-fit: cover;
+        box-shadow: 0 16px 38px rgba(80, 40, 160, 0.32);
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        animation: nimoPulse 1.5s ease-in-out infinite;
+      }
+      #nimo-splash h1 {
+        margin: 16px 0 4px;
+        font-size: 28px;
+        font-weight: 900;
+        letter-spacing: 0.5px;
+        font-family: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
+        background: linear-gradient(180deg, #7c3aed, #db2777);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 2px 8px rgba(255, 255, 255, 0.9));
+      }
+      #nimo-splash p {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 700;
+        color: #6d28d9;
+        opacity: 0.9;
+        font-family: 'Inter', sans-serif;
+      }
+      .nimo-loader {
+        margin-top: 18px;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        border: 3px solid rgba(124, 58, 237, 0.2);
+        border-top-color: #7c3aed;
+        animation: nimoSpin 0.8s linear infinite;
+      }
+      @keyframes nimoSpin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes nimoPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.06); }
+      }
     </style>
   </head>
   <body>
+    <!-- Nimo Chat Splash Screen -->
+    <div id="nimo-splash">
+      <img src="/nimo-logo.png" alt="Nimo Chat" class="nimo-logo" />
+      <h1>Nimo Chat</h1>
+      <p>Voice • Friends • Fun</p>
+      <div class="nimo-loader"></div>
+    </div>
+
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+
+    <script>
+      // React लोड होते ही Splash Screen हटा दें
+      (function () {
+        function hideSplash() {
+          var el = document.getElementById('nimo-splash');
+          if (el && !el.classList.contains('hide')) {
+            el.classList.add('hide');
+            setTimeout(function () {
+              if (el && el.parentNode) el.parentNode.removeChild(el);
+            }, 500);
+          }
+        }
+
+        var root = document.getElementById('root');
+        if (root) {
+          var obs = new MutationObserver(function () {
+            if (root.children.length > 0) {
+              obs.disconnect();
+              setTimeout(hideSplash, 700);
+            }
+          });
+          obs.observe(root, { childList: true });
+        }
+
+        // Fallback: अगर React किसी कारण से धीमा हो तो 4 सेकंड बाद हर हाल में हटाएँ
+        setTimeout(hideSplash, 4000);
+      })();
+    </script>
   </body>
 </html>
