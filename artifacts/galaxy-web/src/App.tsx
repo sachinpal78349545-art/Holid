@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { onAuthStateChanged, User as FBUser, getRedirectResult, signOut } from "firebase/auth";
 import { auth } from "./lib/firebase";
-import { Compass, Home, MessageCircle, Plus, UserRound } from "lucide-react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
   UserProfile,
@@ -51,11 +50,11 @@ type NavPage =
   | "admin-recharge";
 
 const NAV = [
-  { id: "home", icon: Home, label: "Live" },
-  { id: "explore", icon: Compass, label: "Explore" },
-  { id: "rooms", icon: Plus, label: "" },
-  { id: "chats", icon: MessageCircle, label: "Chat" },
-  { id: "mine", icon: UserRound, label: "Profile" },
+  { id: "home", img: "/Home.icon.jpg", label: "Home" },
+  { id: "explore", img: "/Explore.icon.jpg", label: "Explore" },
+  { id: "rooms", img: "", label: "" },
+  { id: "chats", img: "/Chat.icon.jpg", label: "Chat" },
+  { id: "mine", img: "/Mine.icon.jpg", label: "Mine" },
 ] as const;
 
 function AppInner() {
@@ -288,7 +287,6 @@ function AppInner() {
     }
   };
 
-  // ================= NIMO CHAT LOADING SCREEN =================
   if (authLoading) {
     return (
       <div
@@ -337,7 +335,6 @@ function AppInner() {
     );
   }
 
-  // ================= AUTH PAGE =================
   if (!fbUser || !profile) {
     return (
       <div
@@ -354,7 +351,6 @@ function AppInner() {
     );
   }
 
-  // ================= BANNED USER SCREEN =================
   if (isUserBanned(profile)) {
     const banRemaining = getBanTimeRemaining(profile);
     return (
@@ -380,21 +376,13 @@ function AppInner() {
               padding: "40px 28px",
               maxWidth: 360,
               width: "100%",
-              boxShadow: "0 0 40px rgba(255,0,0,0.15), inset 0 0 60px rgba(255,0,0,0.05)",
             }}
           >
-            <div style={{ fontSize: 56, marginBottom: 16 }}>{"\u{1F6AB}"}</div>
+            <div style={{ fontSize: 56, marginBottom: 16 }}>🚫</div>
             <h2 style={{ fontSize: 22, fontWeight: 900, color: "#ff4444", marginBottom: 8 }}>
               Account Suspended
             </h2>
-            <p
-              style={{
-                fontSize: 13,
-                color: "rgba(255,255,255,0.6)",
-                lineHeight: 1.6,
-                marginBottom: 20,
-              }}
-            >
+            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", lineHeight: 1.6, marginBottom: 20 }}>
               Your account has been suspended due to a violation of our community guidelines.
             </p>
             {banRemaining && (
@@ -407,19 +395,13 @@ function AppInner() {
                   marginBottom: 20,
                 }}
               >
-                <p style={{ fontSize: 11, color: "rgba(255,150,150,0.7)", marginBottom: 4 }}>
-                  Ban Duration
-                </p>
-                <p style={{ fontSize: 15, fontWeight: 700, color: "#ff6666" }}>
-                  {banRemaining}
-                </p>
+                <p style={{ fontSize: 11, color: "rgba(255,150,150,0.7)", marginBottom: 4 }}>Ban Duration</p>
+                <p style={{ fontSize: 15, fontWeight: 700, color: "#ff6666" }}>{banRemaining}</p>
               </div>
             )}
             <button
               className="btn"
-              onClick={() => {
-                signOut(auth);
-              }}
+              onClick={() => signOut(auth)}
               style={{
                 width: "100%",
                 padding: "14px 0",
@@ -440,22 +422,13 @@ function AppInner() {
     );
   }
 
-  // ================= MAINTENANCE SCREEN =================
   if (maintenance?.enabled && !checkSuperAdmin(profile)) {
     return (
       <div className="app-wrapper">
         <div className="stars" />
-        <div
-          className="app-container"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            minHeight: "100vh",
-          }}
-        >
+        <div className="app-container" style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}>
           <div style={{ textAlign: "center", padding: 32 }}>
-            <div style={{ fontSize: 56, marginBottom: 16 }}>{"\u{1F6E0}\uFE0F"}</div>
+            <div style={{ fontSize: 56, marginBottom: 16 }}>🛠️</div>
             <h2 style={{ fontSize: 22, fontWeight: 900, color: "#bf00ff", marginBottom: 8 }}>
               Under Maintenance
             </h2>
@@ -468,32 +441,24 @@ function AppInner() {
     );
   }
 
-  // ================= USER SETUP =================
   if (profile.profileCompleted === false) {
     return (
       <div className="app-wrapper">
         <div className="stars" />
         <UserSetupPage
           user={fbUser}
-          onComplete={() =>
-            setProfile(prev => (prev ? { ...prev, profileCompleted: true } : prev))
-          }
+          onComplete={() => setProfile(prev => (prev ? { ...prev, profileCompleted: true } : prev))}
         />
       </div>
     );
   }
 
-  // ================= EDIT PROFILE =================
   if (showEdit) {
     return (
       <div className="app-wrapper">
         <div className="stars" />
         <div className="app-container">
-          <EditProfilePage
-            user={profile}
-            onUpdate={setProfile}
-            onBack={() => setShowEdit(false)}
-          />
+          <EditProfilePage user={profile} onUpdate={setProfile} onBack={() => setShowEdit(false)} />
         </div>
       </div>
     );
@@ -505,7 +470,6 @@ function AppInner() {
     changePage("rooms");
   };
 
-  // ================= ACTIVE VOICE ROOM =================
   if (activeRoom && !isPipMode) {
     return (
       <div className="app-wrapper">
@@ -521,7 +485,6 @@ function AppInner() {
                 justifyContent: "center",
                 background: "linear-gradient(135deg,#0d001a,#1a0030)",
                 color: "#fff",
-                fontFamily: "'Poppins','Inter',sans-serif",
                 textAlign: "center",
                 padding: 24,
               }}
@@ -530,9 +493,6 @@ function AppInner() {
               <h2 style={{ fontSize: 20, fontWeight: 700, color: "#a78bfa", marginBottom: 8 }}>
                 Room error — connection lost
               </h2>
-              <p style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", marginBottom: 24 }}>
-                The voice room ran into a problem. You've been safely returned.
-              </p>
               <button
                 onClick={handleRoomLeave}
                 style={{
@@ -592,10 +552,7 @@ function AppInner() {
   return (
     <div className="app-wrapper">
       <div className="stars" />
-      <div
-        className="app-container"
-        style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
-      >
+      <div className="app-container" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
         {!isOnline && (
           <div
             style={{
@@ -605,7 +562,6 @@ function AppInner() {
               right: 0,
               zIndex: 9999,
               background: "linear-gradient(90deg, #1a0030, #2d0050)",
-              borderBottom: "1px solid rgba(255,100,100,0.3)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -622,9 +578,10 @@ function AppInner() {
           </div>
         )}
 
-        {(page === "home" || page === "rooms") && (
+        {/* Top tools only on Rooms page (Home has its own header now) */}
+        {page === "rooms" && (
           <div
-            className={`global-top-tools${page === "home" ? " global-top-tools--light" : ""}`}
+            className="global-top-tools"
             style={{
               position: "fixed",
               top: 0,
@@ -637,19 +594,13 @@ function AppInner() {
               alignItems: "center",
               gap: 8,
               padding: "10px 12px",
-              background: "linear-gradient(180deg, rgba(8,4,24,0.98) 60%, transparent)",
+              background: "linear-gradient(180deg, rgba(244,238,255,0.95) 60%, transparent)",
             }}
           >
             <button
               onClick={() => changePage("search")}
               className="btn btn-ghost btn-sm"
-              style={{
-                width: 38,
-                height: 38,
-                padding: 0,
-                borderRadius: 12,
-                fontSize: 17,
-              }}
+              style={{ width: 38, height: 38, padding: 0, borderRadius: 12, fontSize: 17 }}
             >
               🔍
             </button>
@@ -657,14 +608,7 @@ function AppInner() {
             <button
               onClick={() => changePage("notifications")}
               className="btn btn-ghost btn-sm"
-              style={{
-                width: 38,
-                height: 38,
-                padding: 0,
-                borderRadius: 12,
-                fontSize: 17,
-                position: "relative",
-              }}
+              style={{ width: 38, height: 38, padding: 0, borderRadius: 12, fontSize: 17, position: "relative" }}
             >
               🔔
               {unreadNotifCount > 0 && (
@@ -719,7 +663,11 @@ function AppInner() {
               onJoinRoom={joinRoom}
               onCreateRoom={handleCreateRoom}
               onViewProfile={p => setViewedProfile(p)}
-              onOpenSubPage={sub => setSubPage(sub)}
+              onOpenSubPage={sub => {
+                if (sub === "notifications") changePage("notifications");
+                else if (sub === "search") changePage("search");
+                else setSubPage(sub);
+              }}
               onCloseSubPage={() => setSubPage(null)}
               onTaskAction={handleTaskAction}
             />
@@ -806,28 +754,129 @@ function AppInner() {
           )}
         </div>
 
+        {/* ================= CUSTOM IMAGE BOTTOM NAV ================= */}
         {!chatActive &&
           ["home", "explore", "rooms", "chats", "mine"].includes(page) &&
           !subPage && (
-            <nav className="bottom-nav">
-              {NAV.map(item => (
-                <button
-                  key={item.id}
-                  className={`nav-item${item.id === "rooms" ? " nav-item--create" : ""} ${
-                    page === item.id ? "active" : ""
-                  }`}
-                  aria-label={item.id === "rooms" ? "Create a voice room" : item.label}
-                  onClick={() =>
-                    item.id === "rooms" ? handleCreateRoom() : changePage(item.id as NavPage)
-                  }
-                >
-                  <span className="nav-icon" style={{ position: "relative" }}>
-                    <item.icon size={20} strokeWidth={2.1} />
-                    {item.id === "chats" && profile && <ChatBadge uid={profile.uid} />}
-                  </span>
-                  <span className="nav-label">{item.label}</span>
-                </button>
-              ))}
+            <nav
+              className="bottom-nav"
+              style={{
+                position: "fixed",
+                bottom: 10,
+                left: 14,
+                right: 14,
+                maxWidth: 400,
+                margin: "0 auto",
+                height: 74,
+                padding: "0 10px",
+                borderRadius: 40,
+                background: "transparent",
+                backgroundImage: "url('/Bottembar.jpg')",
+                backgroundSize: "100% 100%",
+                backgroundRepeat: "no-repeat",
+                backgroundPosition: "center",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-around",
+                zIndex: 900,
+                boxShadow: "0 8px 24px rgba(100, 50, 200, 0.28)",
+                overflow: "visible",
+              }}
+            >
+              {NAV.map(item => {
+                const active = page === item.id;
+                const isCenter = item.id === "rooms";
+
+                if (isCenter) {
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={handleCreateRoom}
+                      aria-label="Create Room"
+                      style={{
+                        width: 58,
+                        height: 58,
+                        borderRadius: "50%",
+                        border: "3px solid rgba(255,255,255,0.9)",
+                        background:
+                          "radial-gradient(circle at 35% 30%, #93c5fd 0%, #3b82f6 55%, #4f46e5 100%)",
+                        boxShadow:
+                          "0 0 18px rgba(59,130,246,0.8), 0 0 34px rgba(99,102,241,0.55)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                        marginTop: -26,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M12 15a3 3 0 0 0 3-3V7a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Z"
+                          fill="#fff"
+                        />
+                        <path
+                          d="M19 11a7 7 0 0 1-14 0M12 18v3M8.5 21h7"
+                          stroke="#fff"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </button>
+                  );
+                }
+
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => changePage(item.id as NavPage)}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      padding: 4,
+                      transform: active ? "scale(1.08)" : "scale(1)",
+                      transition: "transform 0.18s ease",
+                      position: "relative",
+                      minWidth: 52,
+                    }}
+                  >
+                    <div style={{ position: "relative", width: 34, height: 34 }}>
+                      <img
+                        src={item.img}
+                        alt={item.label}
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "contain",
+                          borderRadius: 10,
+                          filter: active
+                            ? "drop-shadow(0 0 8px rgba(255,255,255,0.95))"
+                            : "drop-shadow(0 2px 4px rgba(0,0,0,0.35))",
+                          opacity: active ? 1 : 0.9,
+                        }}
+                      />
+                      {item.id === "chats" && profile && <ChatBadge uid={profile.uid} />}
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        color: "#fff",
+                        textShadow: "0 1px 3px rgba(0,0,0,0.75)",
+                        marginTop: 2,
+                        lineHeight: 1,
+                      }}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
             </nav>
           )}
 
@@ -865,29 +914,13 @@ function AppInner() {
                 background: "rgba(15,15,26,0.95)",
                 borderRadius: 20,
                 border: "1px solid rgba(108,92,231,0.2)",
-                animation: "popIn 0.2s ease",
               }}
               onClick={e => e.stopPropagation()}
             >
-              <h3
-                style={{
-                  fontSize: 16,
-                  fontWeight: 900,
-                  marginBottom: 4,
-                  textAlign: "center",
-                  color: "#fff",
-                }}
-              >
+              <h3 style={{ fontSize: 16, fontWeight: 900, marginBottom: 4, textAlign: "center", color: "#fff" }}>
                 🔒 Password Required
               </h3>
-              <p
-                style={{
-                  fontSize: 12,
-                  color: "rgba(162,155,254,0.5)",
-                  textAlign: "center",
-                  marginBottom: 16,
-                }}
-              >
+              <p style={{ fontSize: 12, color: "rgba(162,155,254,0.5)", textAlign: "center", marginBottom: 16 }}>
                 Enter the password to join "{passwordPrompt.room.name}"
               </p>
               <input
@@ -896,15 +929,6 @@ function AppInner() {
                 placeholder="Room password"
                 value={passwordPrompt.pwd}
                 onChange={e => setPasswordPrompt({ ...passwordPrompt, pwd: e.target.value })}
-                onKeyDown={e => {
-                  if (e.key === "Enter" && passwordPrompt.pwd.trim()) {
-                    setActiveRoom({
-                      ...passwordPrompt.room,
-                      _enteredPassword: passwordPrompt.pwd.trim(),
-                    } as any);
-                    setPasswordPrompt(null);
-                  }
-                }}
                 style={{ marginBottom: 12 }}
                 autoFocus
               />
@@ -967,7 +991,7 @@ function AppInner() {
               onClick={() => setIsPipMode(false)}
               style={{
                 position: "fixed",
-                bottom: 90,
+                bottom: 96,
                 right: 16,
                 zIndex: 998,
                 background: "linear-gradient(135deg,#2d1b69,#1a0d36)",
@@ -977,12 +1001,10 @@ function AppInner() {
                 display: "flex",
                 alignItems: "center",
                 gap: 10,
-                boxShadow:
-                  "0 4px 24px rgba(108,92,231,0.45), 0 0 0 1px rgba(162,155,254,0.15)",
+                boxShadow: "0 4px 24px rgba(108,92,231,0.45)",
                 cursor: "pointer",
                 minWidth: 140,
                 maxWidth: 200,
-                animation: "float 3s ease-in-out infinite",
               }}
             >
               <div
@@ -1002,36 +1024,12 @@ function AppInner() {
                 {activeRoom.coverEmoji || "🎙️"}
               </div>
               <div style={{ minWidth: 0 }}>
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: 11,
-                    fontWeight: 800,
-                    color: "#fff",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {activeRoom.name}
                 </p>
                 <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
-                  <div
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      background: "#2ecc71",
-                      animation: "pulse 1.5s ease-in-out infinite",
-                    }}
-                  />
-                  <span
-                    style={{
-                      fontSize: 10,
-                      color: "rgba(162,155,254,0.8)",
-                      fontWeight: 600,
-                    }}
-                  >
+                  <div style={{ width: 6, height: 6, borderRadius: 3, background: "#2ecc71" }} />
+                  <span style={{ fontSize: 10, color: "rgba(162,155,254,0.8)", fontWeight: 600 }}>
                     Live — tap to return
                   </span>
                 </div>
@@ -1062,10 +1060,10 @@ function ChatBadge({ uid }: { uid: string }) {
       style={{
         position: "absolute",
         top: -4,
-        right: -6,
-        minWidth: 14,
-        height: 14,
-        borderRadius: 7,
+        right: -4,
+        minWidth: 15,
+        height: 15,
+        borderRadius: 8,
         background: "#ff6482",
         display: "flex",
         alignItems: "center",
@@ -1073,7 +1071,8 @@ function ChatBadge({ uid }: { uid: string }) {
         fontSize: 8,
         fontWeight: 800,
         padding: "0 3px",
-        border: "1.5px solid #0F0F1A",
+        border: "1.5px solid #fff",
+        color: "#fff",
       }}
     >
       {count > 9 ? "9+" : count}
