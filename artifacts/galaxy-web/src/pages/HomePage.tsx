@@ -513,7 +513,7 @@ export default function HomePage({
                   )}
                 </div>
 
-                {/* Frame Overlay (Roomframe.jpg / RoomLock.jpg) सबसे ऊपर */}
+                {/* Frame Overlay (Roomframe.png / RoomLock.jpg) सबसे ऊपर */}
                 <img
                   className="nimo-room-frame-overlay"
                   src={isLocked ? "/RoomLock.jpg" : "/Roomframe.jpg"}
