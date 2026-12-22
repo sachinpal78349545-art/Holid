@@ -1,4 +1,4 @@
-// ProfilePage.tsx – Full version without old daily tasks, bottom sheet (task page code separated)
+// ProfilePage.tsx – Fixed React Error #31 + Safe data rendering
 import React, { useState, useEffect, useCallback } from "react";
 import { signOut } from "firebase/auth";
 import { auth, db } from "../lib/firebase";
@@ -19,9 +19,43 @@ import {
   UserRound,
   UsersRound,
 } from "lucide-react";
-import { UserProfile, claimDailyReward, blockUser, unblockUser, getUser, subscribeFriendRequests, respondFriendRequest, FriendRequest, sendFriendRequest, removeFriend, searchUsers, isSuperAdmin, setOfficialRole, removeOfficialRole, getUserByUserId, ensureSuperAdmin, followUser, banUser, unbanUser, isUserBanned, setUserCoins, deleteUserAvatar, resetUserName, deviceBanUser, shadowBanUser, removeShadowBan } from "../lib/userService";
+import {
+  UserProfile,
+  blockUser,
+  unblockUser,
+  getUser,
+  subscribeFriendRequests,
+  respondFriendRequest,
+  FriendRequest,
+  sendFriendRequest,
+  removeFriend,
+  searchUsers,
+  isSuperAdmin,
+  setOfficialRole,
+  removeOfficialRole,
+  getUserByUserId,
+  ensureSuperAdmin,
+  followUser,
+  banUser,
+  unbanUser,
+  isUserBanned,
+  setUserCoins,
+  deleteUserAvatar,
+  resetUserName,
+  deviceBanUser,
+  shadowBanUser,
+  removeShadowBan,
+} from "../lib/userService";
 import { sendGlobalAlert, clearGlobalAlerts } from "../lib/notificationService";
-import { updateRoomSettings, setRoomSeatCount, wipeDummyRooms, setAutoEntryRoom, getAutoEntryRoom, ensureOfficialRoom, ROOM_THEMES } from "../lib/roomService";
+import {
+  updateRoomSettings,
+  setRoomSeatCount,
+  wipeDummyRooms,
+  setAutoEntryRoom,
+  getAutoEntryRoom,
+  ensureOfficialRoom,
+  ROOM_THEMES,
+} from "../lib/roomService";
 import { HELP_ARTICLES } from "../lib/supportService";
 import { getOrCreateConversation } from "../lib/chatService";
 import { useToast } from "../lib/toastContext";
@@ -30,8 +64,21 @@ import RankingBoardPage from "../components/home/RankingBoardPage";
 import SuperAdminAvatar from "../components/SuperAdminAvatar";
 import FantasyFrame from "../components/frames/FantasyFrame";
 import OfficialBadge from "../components/OfficialBadge";
-import { Language, LANGUAGE_OPTIONS, getCurrentLanguage, setLanguage } from "../lib/i18n";
-import { Family, createFamily, joinFamily, leaveFamily, getUserFamily, getAllFamilies, getFamilyIcons } from "../lib/familyService";
+import {
+  Language,
+  LANGUAGE_OPTIONS,
+  getCurrentLanguage,
+  setLanguage,
+} from "../lib/i18n";
+import {
+  Family,
+  createFamily,
+  joinFamily,
+  leaveFamily,
+  getUserFamily,
+  getAllFamilies,
+  getFamilyIcons,
+} from "../lib/familyService";
 import { Report, getReportQueue, reviewReport } from "../lib/reportService";
 import SettingsPage from "./SettingsPage";
 import UserLevelPage from "./UserLevelPage";
@@ -56,18 +103,62 @@ interface Props {
   onTaskAction?: (taskId: string) => void;
 }
 
+// ================= SAFE HELPERS (React Error #31 से बचाव) =================
+function safeStr(v: any, fallback = ""): string {
+  if (typeof v === "string") return v;
+  if (typeof v === "number" && !Number.isNaN(v)) return String(v);
+  return fallback;
+}
+
+function safeNum(v: any, fallback = 0): number {
+  if (typeof v === "number" && !Number.isNaN(v)) return v;
+  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) {
+    return Number(v);
+  }
+  return fallback;
+}
+
+function safeCount(val: any): number {
+  if (typeof val === "number" && !Number.isNaN(val)) return val;
+  if (typeof val === "string" && val.trim() !== "" && !Number.isNaN(Number(val))) {
+    return Number(val);
+  }
+  if (Array.isArray(val)) return val.length;
+  if (val && typeof val === "object") return Object.keys(val).length;
+  return 0;
+}
+
+function safeList(val: any): string[] {
+  if (Array.isArray(val)) {
+    return val
+      .map(x => (typeof x === "string" ? x : x?.uid || x?.id || ""))
+      .filter(Boolean);
+  }
+  if (val && typeof val === "object") return Object.keys(val);
+  return [];
+}
+
 function getProfileAge(birthday: string): string {
-  if (!birthday) return "—";
-  const birthDate = new Date(birthday);
+  const b = safeStr(birthday);
+  if (!b) return "—";
+  const birthDate = new Date(b);
   if (Number.isNaN(birthDate.getTime())) return "—";
   const today = new Date();
   let age = today.getFullYear() - birthDate.getFullYear();
   const monthDelta = today.getMonth() - birthDate.getMonth();
-  if (monthDelta < 0 || (monthDelta === 0 && today.getDate() < birthDate.getDate())) age -= 1;
+  if (monthDelta < 0 || (monthDelta === 0 && today.getDate() < birthDate.getDate())) {
+    age -= 1;
+  }
   return age >= 0 ? String(age) : "—";
 }
 
-function BottomSheet({ children, onClose: _onClose }: { children: React.ReactNode; onClose: () => void }) {
+function BottomSheet({
+  children,
+  onClose: _onClose,
+}: {
+  children: React.ReactNode;
+  onClose: () => void;
+}) {
   return (
     <div
       style={{
@@ -81,11 +172,12 @@ function BottomSheet({ children, onClose: _onClose }: { children: React.ReactNod
         fontFamily: "'Poppins', 'Inter', sans-serif",
       }}
     >
-      <div style={{ flex: 1, overflowY: "auto", padding: "16px 16px 48px" }}>{children}</div>
+      <div style={{ flex: 1, overflowY: "auto", padding: "16px 16px 48px" }}>
+        {children}
+      </div>
     </div>
   );
 }
-
 
 export default function ProfilePage({
   user,
@@ -167,13 +259,12 @@ export default function ProfilePage({
 
   const isAdmin = isSuperAdmin(user);
 
-  // ---------- NAVIGATION BAR AUTO-HIDE ON ANY SUB-PAGE ----------
   const subPageStates = [
     showLevelPage, showStorePage, showSettings, showAchievements,
     showPrivacyPolicy, showBlocked, showFriendRequests, showFriendsList,
     showReport, showSearch, showFeedback, showHelp, showBackpack,
     showAdminPanel, showOfficialRules, showFamily, showLanguage, showReportQueue, showApply,
-    viewingProfile, showFollowersList, showFollowingList
+    viewingProfile, showFollowersList, showFollowingList,
   ];
 
   useEffect(() => {
@@ -201,30 +292,21 @@ export default function ProfilePage({
     }
   }, subPageStates);
 
-  // Inform parent when level page opens/closes
   useEffect(() => {
-    if (showLevelPage) {
-      onOpenSubPage?.("level");
-    } else {
-      onCloseSubPage?.();
-    }
+    if (showLevelPage) onOpenSubPage?.("level");
+    else onCloseSubPage?.();
   }, [showLevelPage, onOpenSubPage, onCloseSubPage]);
 
-  // Inform parent when store page opens/closes
   useEffect(() => {
-    if (showStorePage) {
-      onOpenSubPage?.("store");
-    } else {
-      onCloseSubPage?.();
-    }
+    if (showStorePage) onOpenSubPage?.("store");
+    else onCloseSubPage?.();
   }, [showStorePage, onOpenSubPage, onCloseSubPage]);
 
-  // ---------- ALL HOOKS AND FUNCTIONS ----------
   const openSubPage = useCallback((id: string) => onOpenSubPage?.(id), [onOpenSubPage]);
   const closeSubPage = useCallback(() => onCloseSubPage?.(), [onCloseSubPage]);
 
   const loadFriends = async () => {
-    const friends = user.friendsList || [];
+    const friends = safeList((user as any).friendsList || (user as any).friends);
     const profiles: UserProfile[] = [];
     for (const fid of friends.slice(0, 50)) {
       const p = await getUser(fid);
@@ -237,7 +319,9 @@ export default function ProfilePage({
     setFollowerLoading(true);
     try {
       const freshUser = await getUser(user.uid);
-      const list = freshUser?.followersList || [];
+      const list = safeList(
+        (freshUser as any)?.followersList || (freshUser as any)?.followers
+      );
       const profiles: UserProfile[] = [];
       for (const uid of list.slice(0, 50)) {
         const p = await getUser(uid);
@@ -255,7 +339,9 @@ export default function ProfilePage({
     setFollowingLoading(true);
     try {
       const freshUser = await getUser(user.uid);
-      const list = freshUser?.followingList || [];
+      const list = safeList(
+        (freshUser as any)?.followingList || (freshUser as any)?.following
+      );
       const profiles: UserProfile[] = [];
       for (const uid of list.slice(0, 50)) {
         const p = await getUser(uid);
@@ -270,7 +356,7 @@ export default function ProfilePage({
   };
 
   const loadBlocked = async () => {
-    const blocked = user.blockedList || [];
+    const blocked = safeList((user as any).blockedList);
     const profiles: UserProfile[] = [];
     for (const bid of blocked.slice(0, 50)) {
       const p = await getUser(bid);
@@ -306,7 +392,8 @@ export default function ProfilePage({
 
   const handleCopyId = async () => {
     try {
-      await navigator.clipboard.writeText(user.userId || user.uid);
+      const id = safeStr((user as any).userId || user.uid);
+      await navigator.clipboard.writeText(id);
       showToast("Copied to Clipboard", "success", "✅");
     } catch {
       showToast("Copy failed", "error");
@@ -322,23 +409,20 @@ export default function ProfilePage({
     onLogout();
   };
 
-  // ❌ Removed handleDailyReward (unused)
-
-  // ---------- Friend Response ----------
   const handleFriendResponse = async (reqId: string, accept: boolean) => {
-    const req = friendRequests.find((r) => r.id === reqId);
+    const req = friendRequests.find(r => r.id === reqId);
     await respondFriendRequest(user.uid, reqId, accept);
-    setFriendRequests((prev) => prev.filter((r) => r.id !== reqId));
+    setFriendRequests(prev => prev.filter(r => r.id !== reqId));
     if (accept && req) {
-      showToast(`${req.fromName} added as friend! You can now chat.`, "success");
+      showToast(`${safeStr(req.fromName)} added as friend! You can now chat.`, "success");
       try {
         await getOrCreateConversation(
           user.uid,
-          user.name,
-          user.avatar,
+          safeStr(user.name),
+          safeStr(user.avatar),
           req.fromUid,
-          req.fromName,
-          req.fromAvatar || ""
+          safeStr(req.fromName),
+          safeStr(req.fromAvatar)
         );
       } catch {}
     } else {
@@ -349,35 +433,38 @@ export default function ProfilePage({
   const handleFriendBlock = async (req: FriendRequest) => {
     await respondFriendRequest(user.uid, req.id, false);
     await blockUser(user.uid, req.fromUid);
-    setFriendRequests((prev) => prev.filter((r) => r.id !== req.id));
-    showToast(`${req.fromName} blocked`, "info");
+    setFriendRequests(prev => prev.filter(r => r.id !== req.id));
+    showToast(`${safeStr(req.fromName)} blocked`, "info");
   };
 
   const handleUnblock = async (uid: string) => {
     await unblockUser(user.uid, uid);
-    setBlockedProfiles((prev) => prev.filter((p) => p.uid !== uid));
+    setBlockedProfiles(prev => prev.filter(p => p.uid !== uid));
     showToast("User unblocked", "info");
   };
 
   const handleRemoveFriend = async (uid: string) => {
     await removeFriend(user.uid, uid);
-    setFriendProfiles((prev) => prev.filter((p) => p.uid !== uid));
+    setFriendProfiles(prev => prev.filter(p => p.uid !== uid));
     showToast("Friend removed", "info");
   };
 
-  // ---------- Search ----------
   const handleSearch = async () => {
     if (searchQuery.trim().length < 2) return;
     const results = await searchUsers(searchQuery.trim());
-    setSearchResults(results.filter((u) => u.uid !== user.uid));
+    setSearchResults(results.filter(u => u.uid !== user.uid));
   };
 
   const handleAddFriend = async (target: UserProfile) => {
-    await sendFriendRequest(user.uid, user.name, user.avatar, target.uid);
-    showToast(`Friend request sent to ${target.name}!`, "success");
+    await sendFriendRequest(
+      user.uid,
+      safeStr(user.name),
+      safeStr(user.avatar),
+      target.uid
+    );
+    showToast(`Friend request sent to ${safeStr(target.name)}!`, "success");
   };
 
-  // ---------- Admin ----------
   const handleAdminLookup = async () => {
     if (!adminPromoteId.trim()) return;
     setAdminLoading(true);
@@ -396,7 +483,7 @@ export default function ProfilePage({
     setAdminLoading(true);
     try {
       await setOfficialRole(adminLookupResult.uid);
-      showToast(`${adminLookupResult.name} promoted to Official!`, "success");
+      showToast(`${safeStr(adminLookupResult.name)} promoted to Official!`, "success");
       setAdminLookupResult({
         ...adminLookupResult,
         globalRole: "official",
@@ -413,7 +500,7 @@ export default function ProfilePage({
     setAdminLoading(true);
     try {
       await removeOfficialRole(adminLookupResult.uid);
-      showToast(`${adminLookupResult.name} demoted to User`, "info");
+      showToast(`${safeStr(adminLookupResult.name)} demoted to User`, "info");
       setAdminLookupResult({ ...adminLookupResult, globalRole: "user", frame: undefined });
     } catch {
       showToast("Failed to demote", "error");
@@ -421,7 +508,6 @@ export default function ProfilePage({
     setAdminLoading(false);
   };
 
-  // ---------- Menu Actions ----------
   const handleMenu = (action: string) => {
     if (action === "edit") onEditProfile();
     if (action === "wallet") {
@@ -432,7 +518,10 @@ export default function ProfilePage({
       openSubPage("achievements");
       setShowAchievements(true);
     }
-    if (action === "daily") { openSubPage("tasks"); setShowTasksPanel(true); }
+    if (action === "daily") {
+      openSubPage("tasks");
+      setShowTasksPanel(true);
+    }
     if (action === "privacyPolicy") {
       openSubPage("privacyPolicy");
       setShowPrivacyPolicy(true);
@@ -499,10 +588,10 @@ export default function ProfilePage({
       setShowFamily(true);
       setFamilyLoading(true);
       getUserFamily(user.uid)
-        .then((f) => setMyFamily(f))
+        .then(f => setMyFamily(f))
         .catch(() => {});
       getAllFamilies()
-        .then((f) => setAllFamilies(f.sort((a, b) => b.weeklyGifts - a.weeklyGifts)))
+        .then(f => setAllFamilies(f.sort((a, b) => b.weeklyGifts - a.weeklyGifts)))
         .catch(() => {});
       setFamilyLoading(false);
     }
@@ -513,10 +602,23 @@ export default function ProfilePage({
   };
 
   const QUICK_ACTIONS = [
-    { label: "Ranking", icon: Trophy, tone: "cream", action: () => { openSubPage("ranking"); setShowRankingPage(true); } },
+    {
+      label: "Ranking",
+      icon: Trophy,
+      tone: "cream",
+      action: () => {
+        openSubPage("ranking");
+        setShowRankingPage(true);
+      },
+    },
     { label: "My Store", icon: Store, tone: "peach", action: () => setShowStorePage(true) },
     { label: "Backpack", icon: Backpack, tone: "pink", action: () => handleMenu("backpack") },
-    { label: "Referral", icon: UsersRound, tone: "rose", action: () => showToast("Referral center coming soon", "info") },
+    {
+      label: "Referral",
+      icon: UsersRound,
+      tone: "rose",
+      action: () => showToast("Referral center coming soon", "info"),
+    },
   ];
 
   const TOOL_ACTIONS = [
@@ -537,7 +639,6 @@ export default function ProfilePage({
     },
   ];
 
-  // ---------- CONDITIONAL RENDERS ----------
   if (showRankingPage) {
     return (
       <RankingBoardPage
@@ -550,16 +651,47 @@ export default function ProfilePage({
     );
   }
   if (showLevelPage) {
-    return <UserLevelPage user={user} onBack={() => setShowLevelPage(false)} onUpdate={onUpdate} />;
+    return (
+      <UserLevelPage
+        user={user}
+        onBack={() => setShowLevelPage(false)}
+        onUpdate={onUpdate}
+      />
+    );
   }
   if (showStorePage) {
-    return <StorePage user={user} onBack={() => setShowStorePage(false)} onUpdate={onUpdate} />;
+    return (
+      <StorePage
+        user={user}
+        onBack={() => setShowStorePage(false)}
+        onUpdate={onUpdate}
+      />
+    );
   }
 
-  const avatarIsImage = user.avatar?.startsWith("http") || user.avatar?.startsWith("data:");
-  const profileAge = getProfileAge(user.birthday);
+  const userName = safeStr(user.name, "Galaxy Rider");
+  const userAvatarStr = safeStr(user.avatar);
+  const userIdStr = safeStr((user as any).userId || user.uid);
+  const userLevel = safeNum(user.level, 1);
+  const userXp = safeNum(user.xp, 0);
+  const userCoins = safeNum((user as any).coins, 0);
+  const userGender = safeStr((user as any).gender, "—");
+  const userVip = !!(user as any).vip;
+  const userEquippedFrame = safeStr((user as any).equippedFrame);
+  const profileAge = getProfileAge(safeStr((user as any).birthday));
 
-  // ---------- MAIN RENDER ----------
+  const avatarIsImage =
+    userAvatarStr.startsWith("http") ||
+    userAvatarStr.startsWith("data:") ||
+    userAvatarStr.startsWith("/");
+
+  const friendCount = safeCount(
+    (user as any).friendsCount ?? (user as any).friends ?? (user as any).friendsList
+  );
+  const followingCount = safeCount((user as any).following ?? (user as any).followingList);
+  const followersCount = safeCount((user as any).followers ?? (user as any).followersList);
+  const visitorsCount = safeCount((user as any).visitors ?? (user as any).visitorsCount);
+
   return (
     <div className="page-scroll no-screenshot profile-redesign">
       <header className="profile-header">
@@ -580,47 +712,57 @@ export default function ProfilePage({
       </header>
 
       <section className="profile-identity-card" aria-label="Profile identity">
-        <div className="profile-avatar-shell" onClick={onEditProfile} role="button" tabIndex={0} onKeyDown={(event) => event.key === "Enter" && onEditProfile()}>
+        <div
+          className="profile-avatar-shell"
+          onClick={onEditProfile}
+          role="button"
+          tabIndex={0}
+          onKeyDown={event => event.key === "Enter" && onEditProfile()}
+        >
           <div className="profile-avatar-ring">
             <div className="profile-avatar-core">
               {isAdmin ? (
-                <SuperAdminAvatar src={user.avatar} userId={user.userId || ""} size={76} onClick={onEditProfile} />
-              ) : user.equippedFrame === "fantasy_gold_frame" ? (
+                <SuperAdminAvatar src={userAvatarStr} userId={userIdStr} size={76} onClick={onEditProfile} />
+              ) : userEquippedFrame === "fantasy_gold_frame" ? (
                 <FantasyFrame size={76} variant="gold" animated>
                   {avatarIsImage ? (
                     <img
-                      src={user.avatar}
+                      src={userAvatarStr}
                       alt=""
                       className="profile-avatar-image"
-                      onError={(event) => {
+                      onError={event => {
                         const img = event.currentTarget;
                         img.style.display = "none";
                         const span = document.createElement("span");
                         span.className = "profile-avatar-fallback";
-                        span.textContent = user.name?.slice(0, 2).toUpperCase() || "GR";
+                        span.textContent = userName.slice(0, 2).toUpperCase() || "GR";
                         img.parentElement?.appendChild(span);
                       }}
                     />
                   ) : (
-                    <span className="profile-avatar-fallback">{user.avatar || user.name?.slice(0, 2).toUpperCase() || "GR"}</span>
+                    <span className="profile-avatar-fallback">
+                      {userAvatarStr || userName.slice(0, 2).toUpperCase() || "GR"}
+                    </span>
                   )}
                 </FantasyFrame>
               ) : avatarIsImage ? (
                 <img
-                  src={user.avatar}
-                  alt={`${user.name || "Galaxy Rider"} profile`}
+                  src={userAvatarStr}
+                  alt={`${userName} profile`}
                   className="profile-avatar-image"
-                  onError={(event) => {
+                  onError={event => {
                     const img = event.currentTarget;
                     img.style.display = "none";
                     const span = document.createElement("span");
                     span.className = "profile-avatar-fallback";
-                    span.textContent = user.name?.slice(0, 2).toUpperCase() || "GR";
+                    span.textContent = userName.slice(0, 2).toUpperCase() || "GR";
                     img.parentElement?.appendChild(span);
                   }}
                 />
               ) : (
-                <span className="profile-avatar-fallback">{user.avatar || user.name?.slice(0, 2).toUpperCase() || "GR"}</span>
+                <span className="profile-avatar-fallback">
+                  {userAvatarStr || userName.slice(0, 2).toUpperCase() || "GR"}
+                </span>
               )}
             </div>
           </div>
@@ -628,19 +770,24 @@ export default function ProfilePage({
         </div>
 
         <div className="profile-identity-copy">
-          <h2>{user.name || "Galaxy Rider"}</h2>
+          <h2>{userName}</h2>
           <div className="profile-meta-row">
             <span className="profile-gender-badge">
-              {user.gender === "Female" ? "♀" : user.gender === "Male" ? "♂" : "•"} {user.gender || "—"}
+              {userGender === "Female" ? "♀" : userGender === "Male" ? "♂" : "•"}{" "}
+              {userGender}
             </span>
             <span className="profile-age">{profileAge}</span>
             <button className="profile-level-chip" onClick={() => setShowLevelPage(true)}>
-              <Sparkles size={12} /> Lv.{user.level || 1}
+              <Sparkles size={12} /> Lv.{userLevel}
             </button>
-            {user.vip && <span className="profile-vip-chip"><Crown size={11} /> VIP</span>}
+            {userVip && (
+              <span className="profile-vip-chip">
+                <Crown size={11} /> VIP
+              </span>
+            )}
           </div>
           <button className="profile-id-row" onClick={handleCopyId}>
-            <span>ID: {user.userId || user.uid.slice(0, 9)}</span>
+            <span>ID: {userIdStr.slice(0, 9)}</span>
             <Copy size={13} />
           </button>
         </div>
@@ -650,11 +797,25 @@ export default function ProfilePage({
 
       <section className="profile-card profile-stats-card" aria-label="Profile statistics">
         {[
-          { label: "Friend", value: user.friendsCount ?? user.friends ?? user.friendsList?.length ?? 0 },
-          { label: "Follow", value: user.following ?? 0, action: () => { setShowFollowingList(true); loadFollowing(); } },
-          { label: "Followers", value: user.followers ?? 0, action: () => { setShowFollowersList(true); loadFollowers(); } },
-          { label: "Visitors", value: user.visitors ?? user.visitorsCount ?? 0 },
-        ].map((stat) => (
+          { label: "Friend", value: friendCount },
+          {
+            label: "Follow",
+            value: followingCount,
+            action: () => {
+              setShowFollowingList(true);
+              loadFollowing();
+            },
+          },
+          {
+            label: "Followers",
+            value: followersCount,
+            action: () => {
+              setShowFollowersList(true);
+              loadFollowers();
+            },
+          },
+          { label: "Visitors", value: visitorsCount },
+        ].map(stat => (
           <button key={stat.label} className="profile-stat" onClick={stat.action}>
             <strong>{stat.value}</strong>
             <span>{stat.label}</span>
@@ -663,10 +824,13 @@ export default function ProfilePage({
       </section>
 
       <button className="profile-coins-card" onClick={onRecharge} aria-label="Open wallet">
-        <span className="profile-coin-icon"><Gem size={26} strokeWidth={2.1} /><Sparkles className="profile-coin-star" size={12} fill="currentColor" /></span>
+        <span className="profile-coin-icon">
+          <Gem size={26} strokeWidth={2.1} />
+          <Sparkles className="profile-coin-star" size={12} fill="currentColor" />
+        </span>
         <span className="profile-coins-copy">
           <span>Available My Diamonds</span>
-          <strong>{(user.coins || 0).toFixed(2)}</strong>
+          <strong>{userCoins.toFixed(2)}</strong>
         </span>
         <span className="profile-coins-double-arrow" aria-hidden="true">
           <ChevronRight size={22} strokeWidth={2.4} />
@@ -679,19 +843,26 @@ export default function ProfilePage({
         <div className="profile-quick-grid">
           {QUICK_ACTIONS.map(({ label, icon: Icon, tone, action }) => (
             <button key={label} className="profile-quick-item" onClick={action}>
-              <span className={`profile-quick-icon ${tone}`}><Icon size={20} strokeWidth={1.9} /></span>
+              <span className={`profile-quick-icon ${tone}`}>
+                <Icon size={20} strokeWidth={1.9} />
+              </span>
               <span>{label}</span>
             </button>
           ))}
         </div>
       </section>
 
-      <section className="profile-card profile-section-card profile-tools-card" aria-labelledby="tools-title">
+      <section
+        className="profile-card profile-section-card profile-tools-card"
+        aria-labelledby="tools-title"
+      >
         <h3 id="tools-title">Tools</h3>
         <div className="profile-tools-grid">
           {TOOL_ACTIONS.map(({ label, icon: Icon, action }) => (
             <button key={label} className="profile-tool-item" onClick={action}>
-              <span className="profile-tool-icon"><Icon size={20} strokeWidth={1.8} /></span>
+              <span className="profile-tool-icon">
+                <Icon size={20} strokeWidth={1.8} />
+              </span>
               <span>{label}</span>
             </button>
           ))}
@@ -700,7 +871,6 @@ export default function ProfilePage({
 
       <div className="profile-footer-space" />
 
-      {/* ===== SETTINGS ===== */}
       {showSettings && (
         <SettingsPage
           user={user}
@@ -737,7 +907,6 @@ export default function ProfilePage({
         />
       )}
 
-      {/* ===== FRIEND REQUESTS ===== */}
       {showFriendRequests && (
         <BottomSheet
           onClose={() => {
@@ -745,7 +914,15 @@ export default function ProfilePage({
             setShowFriendRequests(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
             <h2 style={{ fontSize: 18, fontWeight: 900 }}>🤝 Friend Requests</h2>
             <button
               onClick={() => {
@@ -765,119 +942,139 @@ export default function ProfilePage({
           </div>
           <div style={{ flex: 1, overflowY: "auto" }}>
             {friendRequests.length === 0 ? (
-              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>No pending requests</p>
+              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>
+                No pending requests
+              </p>
             ) : (
-              friendRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="card"
-                  style={{ padding: 14, marginBottom: 10, border: "1px solid rgba(108,92,231,0.15)" }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
-                    <div
-                      style={{
-                        width: 48,
-                        height: 48,
-                        borderRadius: 24,
-                        fontSize: 24,
-                        background: "rgba(108,92,231,0.12)",
-                        border: "2px solid rgba(108,92,231,0.3)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {req.fromAvatar?.startsWith("http") ? (
-                        <img
-                          src={req.fromAvatar}
-                          alt=""
-                          style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
-                        />
-                      ) : (
-                        <span>{req.fromAvatar || "👤"}</span>
-                      )}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p
+              friendRequests.map(req => {
+                const fromAvatar = safeStr(req.fromAvatar);
+                const fromName = safeStr(req.fromName, "User");
+                return (
+                  <div
+                    key={req.id}
+                    className="card"
+                    style={{
+                      padding: 14,
+                      marginBottom: 10,
+                      border: "1px solid rgba(108,92,231,0.15)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+                      <div
                         style={{
-                          fontSize: 15,
-                          fontWeight: 800,
+                          width: 48,
+                          height: 48,
+                          borderRadius: 24,
+                          fontSize: 24,
+                          background: "rgba(108,92,231,0.12)",
+                          border: "2px solid rgba(108,92,231,0.3)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
                           overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
                         }}
                       >
-                        {req.fromName}
-                      </p>
-                      <p style={{ fontSize: 10, color: "rgba(162,155,254,0.35)", marginTop: 2 }}>
-                        {new Date(req.timestamp).toLocaleDateString()} · wants to be friends
-                      </p>
+                        {fromAvatar.startsWith("http") ? (
+                          <img
+                            src={fromAvatar}
+                            alt=""
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              objectFit: "cover",
+                              borderRadius: "50%",
+                            }}
+                          />
+                        ) : (
+                          <span>{fromAvatar || "👤"}</span>
+                        )}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p
+                          style={{
+                            fontSize: 15,
+                            fontWeight: 800,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {fromName}
+                        </p>
+                        <p
+                          style={{
+                            fontSize: 10,
+                            color: "rgba(162,155,254,0.35)",
+                            marginTop: 2,
+                          }}
+                        >
+                          {new Date(req.timestamp).toLocaleDateString()} · wants to be friends
+                        </p>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button
+                        onClick={() => handleFriendResponse(req.id, true)}
+                        style={{
+                          flex: 1,
+                          padding: "10px 0",
+                          borderRadius: 12,
+                          border: "none",
+                          cursor: "pointer",
+                          background:
+                            "linear-gradient(135deg, rgba(0,230,118,0.2), rgba(0,230,118,0.08))",
+                          color: "#00e676",
+                          fontSize: 13,
+                          fontWeight: 800,
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        ✔ Accept
+                      </button>
+                      <button
+                        onClick={() => handleFriendResponse(req.id, false)}
+                        style={{
+                          flex: 1,
+                          padding: "10px 0",
+                          borderRadius: 12,
+                          border: "none",
+                          cursor: "pointer",
+                          background:
+                            "linear-gradient(135deg, rgba(255,82,82,0.2), rgba(255,82,82,0.08))",
+                          color: "#ff5252",
+                          fontSize: 13,
+                          fontWeight: 800,
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        ✕ Decline
+                      </button>
+                      <button
+                        onClick={() => handleFriendBlock(req)}
+                        style={{
+                          flex: 1,
+                          padding: "10px 0",
+                          borderRadius: 12,
+                          border: "none",
+                          cursor: "pointer",
+                          background: "rgba(255,255,255,0.06)",
+                          color: "rgba(255,255,255,0.4)",
+                          fontSize: 13,
+                          fontWeight: 800,
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        🚫 Block
+                      </button>
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      onClick={() => handleFriendResponse(req.id, true)}
-                      style={{
-                        flex: 1,
-                        padding: "10px 0",
-                        borderRadius: 12,
-                        border: "none",
-                        cursor: "pointer",
-                        background: "linear-gradient(135deg, rgba(0,230,118,0.2), rgba(0,230,118,0.08))",
-                        color: "#00e676",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        fontFamily: "inherit",
-                        boxShadow: "0 0 12px rgba(0,230,118,0.15)",
-                      }}
-                    >
-                      ✔ Accept
-                    </button>
-                    <button
-                      onClick={() => handleFriendResponse(req.id, false)}
-                      style={{
-                        flex: 1,
-                        padding: "10px 0",
-                        borderRadius: 12,
-                        border: "none",
-                        cursor: "pointer",
-                        background: "linear-gradient(135deg, rgba(255,82,82,0.2), rgba(255,82,82,0.08))",
-                        color: "#ff5252",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        fontFamily: "inherit",
-                        boxShadow: "0 0 12px rgba(255,82,82,0.15)",
-                      }}
-                    >
-                      ✕ Decline
-                    </button>
-                    <button
-                      onClick={() => handleFriendBlock(req)}
-                      style={{
-                        flex: 1,
-                        padding: "10px 0",
-                        borderRadius: 12,
-                        border: "none",
-                        cursor: "pointer",
-                        background: "rgba(255,255,255,0.06)",
-                        color: "rgba(255,255,255,0.4)",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      🚫 Block
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </BottomSheet>
       )}
 
-      {/* ===== FRIENDS LIST ===== */}
       {showFriendsList && (
         <BottomSheet
           onClose={() => {
@@ -885,8 +1082,18 @@ export default function ProfilePage({
             setShowFriendsList(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 900 }}>👥 Friends ({user.friends || 0})</h2>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
+            <h2 style={{ fontSize: 18, fontWeight: 900 }}>
+              👥 Friends ({friendCount})
+            </h2>
             <button
               onClick={() => {
                 closeSubPage();
@@ -904,109 +1111,131 @@ export default function ProfilePage({
             </button>
           </div>
           <div style={{ flex: 1, overflowY: "auto" }}>
-            {friendProfiles.map((fp) => (
-              <div
-                key={fp.uid}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "12px 0",
-                  borderBottom: "1px solid rgba(255,255,255,0.04)",
-                }}
-              >
+            {friendProfiles.map(fp => {
+              const av = safeStr(fp.avatar);
+              const nm = safeStr(fp.name, "User");
+              const isImg = av.startsWith("http") || av.startsWith("/");
+              return (
                 <div
-                  onClick={() => {
-                    setShowFriendsList(false);
-                    closeSubPage();
-                    setViewingProfile(fp);
-                    openSubPage("viewProfile");
-                  }}
+                  key={fp.uid}
                   style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 20,
-                    fontSize: 20,
-                    background: "rgba(108,92,231,0.15)",
-                    border: "2px solid rgba(108,92,231,0.25)",
                     display: "flex",
                     alignItems: "center",
-                    justifyContent: "center",
-                    overflow: "hidden",
-                    flexShrink: 0,
-                    cursor: "pointer",
+                    gap: 12,
+                    padding: "12px 0",
+                    borderBottom: "1px solid rgba(255,255,255,0.04)",
                   }}
                 >
-                  {fp.avatar?.startsWith("http") ? (
-                    <img
-                      src={fp.avatar}
-                      alt=""
-                      style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 20 }}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).style.display = "none";
-                        (e.target as HTMLImageElement).parentElement!.textContent = "👤";
-                      }}
-                    />
-                  ) : fp.avatar && fp.avatar.length <= 4 ? (
-                    fp.avatar
-                  ) : (
-                    "👤"
-                  )}
-                </div>
-                <div
-                  onClick={() => {
-                    setShowFriendsList(false);
-                    closeSubPage();
-                    setViewingProfile(fp);
-                    openSubPage("viewProfile");
-                  }}
-                  style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
-                >
-                  <p style={{ fontSize: 14, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {fp.name}
-                  </p>
-                  <p style={{ fontSize: 10, color: fp.online ? "#00e676" : "rgba(162,155,254,0.35)" }}>
-                    {fp.online ? "Online" : "Offline"}
-                  </p>
-                </div>
-                <button
-                  className="btn btn-primary btn-sm"
-                  style={{ fontSize: 10, padding: "4px 10px", borderRadius: 10 }}
-                  onClick={async () => {
-                    try {
-                      await getOrCreateConversation(
-                        user.uid,
-                        user.name,
-                        user.avatar,
-                        fp.uid,
-                        fp.name,
-                        fp.avatar
-                      );
+                  <div
+                    onClick={() => {
                       setShowFriendsList(false);
                       closeSubPage();
-                      if (onMessage) onMessage(fp.uid);
-                    } catch {
-                      showToast("Could not open chat", "error");
-                    }
-                  }}
-                >
-                  💬
-                </button>
-                <button
-                  className="btn btn-ghost btn-sm"
-                  style={{ fontSize: 10, padding: "4px 10px" }}
-                  onClick={() => handleRemoveFriend(fp.uid)}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-            {friendProfiles.length === 0 && <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>No friends yet</p>}
+                      setViewingProfile(fp);
+                      openSubPage("viewProfile");
+                    }}
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      fontSize: 20,
+                      background: "rgba(108,92,231,0.15)",
+                      border: "2px solid rgba(108,92,231,0.25)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      overflow: "hidden",
+                      flexShrink: 0,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {isImg ? (
+                      <img
+                        src={av}
+                        alt=""
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                          borderRadius: 20,
+                        }}
+                      />
+                    ) : av && av.length <= 4 ? (
+                      av
+                    ) : (
+                      "👤"
+                    )}
+                  </div>
+                  <div
+                    onClick={() => {
+                      setShowFriendsList(false);
+                      closeSubPage();
+                      setViewingProfile(fp);
+                      openSubPage("viewProfile");
+                    }}
+                    style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
+                  >
+                    <p
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {nm}
+                    </p>
+                    <p
+                      style={{
+                        fontSize: 10,
+                        color: fp.online ? "#00e676" : "rgba(162,155,254,0.35)",
+                      }}
+                    >
+                      {fp.online ? "Online" : "Offline"}
+                    </p>
+                  </div>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ fontSize: 10, padding: "4px 10px", borderRadius: 10 }}
+                    onClick={async () => {
+                      try {
+                        await getOrCreateConversation(
+                          user.uid,
+                          userName,
+                          userAvatarStr,
+                          fp.uid,
+                          nm,
+                          av
+                        );
+                        setShowFriendsList(false);
+                        closeSubPage();
+                        if (onMessage) onMessage(fp.uid);
+                      } catch {
+                        showToast("Could not open chat", "error");
+                      }
+                    }}
+                  >
+                    💬
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: 10, padding: "4px 10px" }}
+                    onClick={() => handleRemoveFriend(fp.uid)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              );
+            })}
+            {friendProfiles.length === 0 && (
+              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>
+                No friends yet
+              </p>
+            )}
           </div>
         </BottomSheet>
       )}
 
-      {/* ===== FOLLOWERS ===== */}
       {showFollowersList && (
         <BottomSheet
           onClose={() => {
@@ -1014,8 +1243,18 @@ export default function ProfilePage({
             setShowFollowersList(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 900 }}>👥 Followers ({user.followers || 0})</h2>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
+            <h2 style={{ fontSize: 18, fontWeight: 900 }}>
+              👥 Followers ({followersCount})
+            </h2>
             <button
               onClick={() => {
                 closeSubPage();
@@ -1045,111 +1284,134 @@ export default function ProfilePage({
                     borderBottom: "1px solid rgba(255,255,255,0.04)",
                   }}
                 >
-                  <div className="skeleton skeleton-circle" style={{ width: 40, height: 40, flexShrink: 0 }} />
+                  <div
+                    className="skeleton skeleton-circle"
+                    style={{ width: 40, height: 40, flexShrink: 0 }}
+                  />
                   <div style={{ flex: 1 }}>
                     <div className="skeleton skeleton-text" style={{ width: "50%" }} />
                   </div>
                 </div>
               ))
             ) : followerProfiles.length === 0 ? (
-              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>No followers yet</p>
+              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>
+                No followers yet
+              </p>
             ) : (
-              followerProfiles.map((fp) => (
-                <div
-                  key={fp.uid}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "12px 0",
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
-                  }}
-                >
+              followerProfiles.map(fp => {
+                const av = safeStr(fp.avatar);
+                const nm = safeStr(fp.name, "User");
+                const isImg = av.startsWith("http") || av.startsWith("/");
+                return (
                   <div
-                    onClick={() => {
-                      setShowFollowersList(false);
-                      closeSubPage();
-                      setViewingProfile(fp);
-                      openSubPage("viewProfile");
-                    }}
+                    key={fp.uid}
                     style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      fontSize: 20,
-                      background: "rgba(108,92,231,0.15)",
-                      border: "2px solid rgba(108,92,231,0.25)",
                       display: "flex",
                       alignItems: "center",
-                      justifyContent: "center",
-                      overflow: "hidden",
-                      flexShrink: 0,
-                      cursor: "pointer",
+                      gap: 12,
+                      padding: "12px 0",
+                      borderBottom: "1px solid rgba(255,255,255,0.04)",
                     }}
                   >
-                    {fp.avatar?.startsWith("http") ? (
-                      <img
-                        src={fp.avatar}
-                        alt=""
-                        style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 20 }}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = "none";
-                          (e.target as HTMLImageElement).parentElement!.textContent = "👤";
-                        }}
-                      />
-                    ) : fp.avatar && fp.avatar.length <= 4 ? (
-                      fp.avatar
-                    ) : (
-                      "👤"
-                    )}
-                  </div>
-                  <div
-                    onClick={() => {
-                      setShowFollowersList(false);
-                      closeSubPage();
-                      setViewingProfile(fp);
-                      openSubPage("viewProfile");
-                    }}
-                    style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
-                  >
-                    <p style={{ fontSize: 14, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {fp.name}
-                    </p>
-                    <p style={{ fontSize: 10, color: fp.online ? "#00e676" : "rgba(162,155,254,0.35)" }}>
-                      {fp.online ? "Online" : "Offline"}
-                    </p>
-                  </div>
-                  <button
-                    className="btn btn-primary btn-sm"
-                    style={{ fontSize: 10, padding: "4px 10px", borderRadius: 10 }}
-                    onClick={async () => {
-                      try {
-                        await getOrCreateConversation(
-                          user.uid,
-                          user.name,
-                          user.avatar,
-                          fp.uid,
-                          fp.name,
-                          fp.avatar
-                        );
+                    <div
+                      onClick={() => {
                         setShowFollowersList(false);
                         closeSubPage();
-                        if (onMessage) onMessage(fp.uid);
-                      } catch {
-                        showToast("Could not open chat", "error");
-                      }
-                    }}
-                  >
-                    💬 Chat
-                  </button>
-                </div>
-              ))
+                        setViewingProfile(fp);
+                        openSubPage("viewProfile");
+                      }}
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 20,
+                        fontSize: 20,
+                        background: "rgba(108,92,231,0.15)",
+                        border: "2px solid rgba(108,92,231,0.25)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        overflow: "hidden",
+                        flexShrink: 0,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {isImg ? (
+                        <img
+                          src={av}
+                          alt=""
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "cover",
+                            borderRadius: 20,
+                          }}
+                        />
+                      ) : av && av.length <= 4 ? (
+                        av
+                      ) : (
+                        "👤"
+                      )}
+                    </div>
+                    <div
+                      onClick={() => {
+                        setShowFollowersList(false);
+                        closeSubPage();
+                        setViewingProfile(fp);
+                        openSubPage("viewProfile");
+                      }}
+                      style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
+                    >
+                      <p
+                        style={{
+                          fontSize: 14,
+                          fontWeight: 700,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {nm}
+                      </p>
+                      <p
+                        style={{
+                          fontSize: 10,
+                          color: fp.online ? "#00e676" : "rgba(162,155,254,0.35)",
+                        }}
+                      >
+                        {fp.online ? "Online" : "Offline"}
+                      </p>
+                    </div>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      style={{ fontSize: 10, padding: "4px 10px", borderRadius: 10 }}
+                      onClick={async () => {
+                        try {
+                          await getOrCreateConversation(
+                            user.uid,
+                            userName,
+                            userAvatarStr,
+                            fp.uid,
+                            nm,
+                            av
+                          );
+                          setShowFollowersList(false);
+                          closeSubPage();
+                          if (onMessage) onMessage(fp.uid);
+                        } catch {
+                          showToast("Could not open chat", "error");
+                        }
+                      }}
+                    >
+                      💬 Chat
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         </BottomSheet>
       )}
 
-      {/* ===== FOLLOWING ===== */}
       {showFollowingList && (
         <BottomSheet
           onClose={() => {
@@ -1157,8 +1419,18 @@ export default function ProfilePage({
             setShowFollowingList(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 900 }}>👥 Following ({user.following || 0})</h2>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
+            <h2 style={{ fontSize: 18, fontWeight: 900 }}>
+              👥 Following ({followingCount})
+            </h2>
             <button
               onClick={() => {
                 closeSubPage();
@@ -1188,111 +1460,134 @@ export default function ProfilePage({
                     borderBottom: "1px solid rgba(255,255,255,0.04)",
                   }}
                 >
-                  <div className="skeleton skeleton-circle" style={{ width: 40, height: 40, flexShrink: 0 }} />
+                  <div
+                    className="skeleton skeleton-circle"
+                    style={{ width: 40, height: 40, flexShrink: 0 }}
+                  />
                   <div style={{ flex: 1 }}>
                     <div className="skeleton skeleton-text" style={{ width: "50%" }} />
                   </div>
                 </div>
               ))
             ) : followingProfiles.length === 0 ? (
-              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>No one followed yet</p>
+              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>
+                No one followed yet
+              </p>
             ) : (
-              followingProfiles.map((fp) => (
-                <div
-                  key={fp.uid}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "12px 0",
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
-                  }}
-                >
+              followingProfiles.map(fp => {
+                const av = safeStr(fp.avatar);
+                const nm = safeStr(fp.name, "User");
+                const isImg = av.startsWith("http") || av.startsWith("/");
+                return (
                   <div
-                    onClick={() => {
-                      setShowFollowingList(false);
-                      closeSubPage();
-                      setViewingProfile(fp);
-                      openSubPage("viewProfile");
-                    }}
+                    key={fp.uid}
                     style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      fontSize: 20,
-                      background: "rgba(108,92,231,0.15)",
-                      border: "2px solid rgba(108,92,231,0.25)",
                       display: "flex",
                       alignItems: "center",
-                      justifyContent: "center",
-                      overflow: "hidden",
-                      flexShrink: 0,
-                      cursor: "pointer",
+                      gap: 12,
+                      padding: "12px 0",
+                      borderBottom: "1px solid rgba(255,255,255,0.04)",
                     }}
                   >
-                    {fp.avatar?.startsWith("http") ? (
-                      <img
-                        src={fp.avatar}
-                        alt=""
-                        style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 20 }}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = "none";
-                          (e.target as HTMLImageElement).parentElement!.textContent = "👤";
-                        }}
-                      />
-                    ) : fp.avatar && fp.avatar.length <= 4 ? (
-                      fp.avatar
-                    ) : (
-                      "👤"
-                    )}
-                  </div>
-                  <div
-                    onClick={() => {
-                      setShowFollowingList(false);
-                      closeSubPage();
-                      setViewingProfile(fp);
-                      openSubPage("viewProfile");
-                    }}
-                    style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
-                  >
-                    <p style={{ fontSize: 14, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {fp.name}
-                    </p>
-                    <p style={{ fontSize: 10, color: fp.online ? "#00e676" : "rgba(162,155,254,0.35)" }}>
-                      {fp.online ? "Online" : "Offline"}
-                    </p>
-                  </div>
-                  <button
-                    className="btn btn-primary btn-sm"
-                    style={{ fontSize: 10, padding: "4px 10px", borderRadius: 10 }}
-                    onClick={async () => {
-                      try {
-                        await getOrCreateConversation(
-                          user.uid,
-                          user.name,
-                          user.avatar,
-                          fp.uid,
-                          fp.name,
-                          fp.avatar
-                        );
+                    <div
+                      onClick={() => {
                         setShowFollowingList(false);
                         closeSubPage();
-                        if (onMessage) onMessage(fp.uid);
-                      } catch {
-                        showToast("Could not open chat", "error");
-                      }
-                    }}
-                  >
-                    💬 Chat
-                  </button>
-                </div>
-              ))
+                        setViewingProfile(fp);
+                        openSubPage("viewProfile");
+                      }}
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 20,
+                        fontSize: 20,
+                        background: "rgba(108,92,231,0.15)",
+                        border: "2px solid rgba(108,92,231,0.25)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        overflow: "hidden",
+                        flexShrink: 0,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {isImg ? (
+                        <img
+                          src={av}
+                          alt=""
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "cover",
+                            borderRadius: 20,
+                          }}
+                        />
+                      ) : av && av.length <= 4 ? (
+                        av
+                      ) : (
+                        "👤"
+                      )}
+                    </div>
+                    <div
+                      onClick={() => {
+                        setShowFollowingList(false);
+                        closeSubPage();
+                        setViewingProfile(fp);
+                        openSubPage("viewProfile");
+                      }}
+                      style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
+                    >
+                      <p
+                        style={{
+                          fontSize: 14,
+                          fontWeight: 700,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {nm}
+                      </p>
+                      <p
+                        style={{
+                          fontSize: 10,
+                          color: fp.online ? "#00e676" : "rgba(162,155,254,0.35)",
+                        }}
+                      >
+                        {fp.online ? "Online" : "Offline"}
+                      </p>
+                    </div>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      style={{ fontSize: 10, padding: "4px 10px", borderRadius: 10 }}
+                      onClick={async () => {
+                        try {
+                          await getOrCreateConversation(
+                            user.uid,
+                            userName,
+                            userAvatarStr,
+                            fp.uid,
+                            nm,
+                            av
+                          );
+                          setShowFollowingList(false);
+                          closeSubPage();
+                          if (onMessage) onMessage(fp.uid);
+                        } catch {
+                          showToast("Could not open chat", "error");
+                        }
+                      }}
+                    >
+                      💬 Chat
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         </BottomSheet>
       )}
 
-      {/* ===== VIEW PROFILE ===== */}
       {viewingProfile && (
         <BottomSheet
           onClose={() => {
@@ -1301,635 +1596,431 @@ export default function ProfilePage({
             setShowBanMenu(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 900 }}>Profile</h2>
-            <button
-              onClick={() => {
-                closeSubPage();
-                setViewingProfile(null);
-                setShowBanMenu(false);
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                fontSize: 20,
-                color: "rgba(162,155,254,0.5)",
-              }}
-            >
-              ✕
-            </button>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, paddingBottom: 16 }}>
-            <div style={{ position: "relative" }}>
-              <div
-                className={viewingProfile.vip ? "vip-glow-border" : ""}
-                style={{
-                  width: 80,
-                  height: 80,
-                  borderRadius: 40,
-                  fontSize: 40,
-                  background: "rgba(108,92,231,0.15)",
-                  border: viewingProfile.vip ? undefined : "3px solid rgba(108,92,231,0.3)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  overflow: "hidden",
-                  boxShadow: viewingProfile.vip ? undefined : "0 0 15px rgba(108,92,231,0.2)",
-                  transition: "all 0.3s ease",
-                }}
-              >
-                {viewingProfile.avatar?.startsWith("http") ? (
-                  <img
-                    src={viewingProfile.avatar}
-                    alt=""
-                    style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 40 }}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = "none";
-                      (e.target as HTMLImageElement).parentElement!.textContent = "👤";
-                    }}
-                  />
-                ) : viewingProfile.avatar && viewingProfile.avatar.length <= 4 ? (
-                  viewingProfile.avatar
-                ) : (
-                  "👤"
-                )}
-              </div>
-              {viewingProfile.globalRole === "official" && !isSuperAdmin(viewingProfile) && (
-                <OfficialBadge size="sm" />
-              )}
-            </div>
-            <div style={{ textAlign: "center", marginTop: 4 }}>
-              <p style={{ fontSize: 18, fontWeight: 900 }}>{viewingProfile.name}</p>
-              <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", marginTop: 4 }}>
-                Level {viewingProfile.level} · {viewingProfile.xp} XP
-              </p>
-              {viewingProfile.bio && (
-                <p style={{ fontSize: 12, color: "rgba(255,255,255,0.6)", marginTop: 6, lineHeight: 1.5 }}>
-                  {viewingProfile.bio}
-                </p>
-              )}
-            </div>
-            <div style={{ display: "flex", gap: 16, marginTop: 4, flexWrap: "wrap", justifyContent: "center" }}>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 16, fontWeight: 900 }}>{viewingProfile.followers || 0}</p>
-                <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Followers</p>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 16, fontWeight: 900 }}>{viewingProfile.following || 0}</p>
-                <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Following</p>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 16, fontWeight: 900 }}>{viewingProfile.friends || 0}</p>
-                <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Friends</p>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 16, fontWeight: 900 }}>🎁 {viewingProfile.totalEarnings || 0}</p>
-                <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Gifts</p>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 8, width: "100%" }}>
-              <button
-                className="btn btn-primary"
-                style={{ flex: 1, fontSize: 13, padding: "12px 0", borderRadius: 14 }}
-                onClick={async () => {
-                  try {
-                    await getOrCreateConversation(
-                      user.uid,
-                      user.name,
-                      user.avatar,
-                      viewingProfile!.uid,
-                      viewingProfile!.name,
-                      viewingProfile!.avatar
-                    );
-                    setViewingProfile(null);
-                    closeSubPage();
-                    if (onMessage) onMessage(viewingProfile!.uid);
-                  } catch {
-                    showToast("Could not open chat", "error");
-                  }
-                }}
-              >
-                💬 Message
-              </button>
-              <button
-                className="btn btn-ghost"
-                style={{ flex: 1, fontSize: 13, padding: "12px 0", borderRadius: 14 }}
-                onClick={async () => {
-                  try {
-                    const isF = (user.followingList || []).includes(viewingProfile!.uid);
-                    if (isF) {
-                      showToast("Already following!", "info");
-                    } else {
-                      const res = await followUser(user.uid, viewingProfile!.uid);
-                      showToast(res.isMutual ? "You're now friends!" : "Followed!", "success");
-                    }
-                  } catch {
-                    showToast("Follow failed", "error");
-                  }
-                }}
-              >
-                {(user.followingList || []).includes(viewingProfile.uid) ? "✅ Following" : "➕ Follow"}
-              </button>
-              <button
-                className="btn btn-ghost"
-                style={{ flex: 1, fontSize: 13, padding: "12px 0", borderRadius: 14 }}
-                onClick={async () => {
-                  try {
-                    await sendFriendRequest(user.uid, user.name, user.avatar, viewingProfile!.uid);
-                    showToast("Friend request sent!", "success");
-                  } catch {
-                    showToast("Request failed", "error");
-                  }
-                }}
-              >
-                🤝 Add Friend
-              </button>
-            </div>
+          {(() => {
+            const vp = viewingProfile;
+            const vpName = safeStr(vp.name, "User");
+            const vpAvatar = safeStr(vp.avatar);
+            const vpIsImg = vpAvatar.startsWith("http") || vpAvatar.startsWith("/");
+            const vpLevel = safeNum(vp.level, 1);
+            const vpXp = safeNum(vp.xp, 0);
+            const vpFollowers = safeCount((vp as any).followers);
+            const vpFollowing = safeCount((vp as any).following);
+            const vpFriends = safeCount((vp as any).friends);
+            const vpEarnings = safeCount((vp as any).totalEarnings);
+            const vpBio = safeStr((vp as any).bio);
+            const vpIsFollowing = safeList(
+              (user as any).followingList || (user as any).following
+            ).includes(vp.uid);
 
-            {isAdmin && viewingProfile && !isSuperAdmin(viewingProfile) && (
-              <div style={{ display: "flex", gap: 8, width: "100%", marginTop: 8 }}>
-                <button
-                  disabled={modLoading}
-                  onClick={async () => {
-                    if (!confirm(`Delete ${viewingProfile!.name}'s profile picture?`)) return;
-                    setModLoading(true);
-                    try {
-                      await deleteUserAvatar(viewingProfile!.uid);
-                      const refreshed = await getUser(viewingProfile!.uid);
-                      if (refreshed) setViewingProfile(refreshed);
-                      showToast("Profile picture deleted", "success");
-                    } catch {
-                      showToast("Failed to delete DP", "error");
-                    }
-                    setModLoading(false);
-                  }}
-                  style={{
-                    flex: 1,
-                    padding: "11px 0",
-                    borderRadius: 12,
-                    background: "rgba(255,60,60,0.08)",
-                    border: "1px solid rgba(255,60,60,0.2)",
-                    color: "#ff5555",
-                    fontWeight: 700,
-                    fontSize: 12,
-                    cursor: "pointer",
-                    opacity: modLoading ? 0.5 : 1,
-                  }}
-                >
-                  🗑️ Delete DP
-                </button>
-                <button
-                  disabled={modLoading}
-                  onClick={async () => {
-                    if (!confirm(`Reset ${viewingProfile!.name}'s name to "Galaxy User"?`)) return;
-                    setModLoading(true);
-                    try {
-                      await resetUserName(viewingProfile!.uid);
-                      const refreshed = await getUser(viewingProfile!.uid);
-                      if (refreshed) setViewingProfile(refreshed);
-                      showToast("Name reset to Galaxy User", "success");
-                    } catch {
-                      showToast("Failed to reset name", "error");
-                    }
-                    setModLoading(false);
-                  }}
-                  style={{
-                    flex: 1,
-                    padding: "11px 0",
-                    borderRadius: 12,
-                    background: "rgba(255,165,0,0.08)",
-                    border: "1px solid rgba(255,165,0,0.2)",
-                    color: "#ff9933",
-                    fontWeight: 700,
-                    fontSize: 12,
-                    cursor: "pointer",
-                    opacity: modLoading ? 0.5 : 1,
-                  }}
-                >
-                  🔄 Reset Name
-                </button>
-              </div>
-            )}
-
-            {isAdmin && viewingProfile && !isSuperAdmin(viewingProfile) && (
-              <div style={{ width: "100%", marginTop: 8 }}>
-                <button
-                  onClick={() => setShowBanMenu(!showBanMenu)}
-                  style={{
-                    width: "100%",
-                    padding: "13px 0",
-                    borderRadius: 14,
-                    background: "linear-gradient(135deg, rgba(80,20,60,0.4), rgba(40,10,30,0.6))",
-                    border: "1px solid rgba(255,60,60,0.25)",
-                    color: "#ff6666",
-                    fontWeight: 700,
-                    fontSize: 13,
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 8,
-                  }}
-                >
-                  🛡️ Manage User {showBanMenu ? "▲" : "▼"}
-                </button>
-
-                {showBanMenu && (
+            return (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, paddingBottom: 16 }}>
+                <div style={{ position: "relative" }}>
                   <div
+                    className={vp.vip ? "vip-glow-border" : ""}
                     style={{
-                      marginTop: 10,
-                      background: "linear-gradient(135deg, rgba(30,10,25,0.95), rgba(20,8,35,0.98))",
-                      border: "1px solid rgba(255,60,60,0.15)",
-                      borderRadius: 16,
-                      padding: 12,
+                      width: 80,
+                      height: 80,
+                      borderRadius: 40,
+                      fontSize: 40,
+                      background: "rgba(108,92,231,0.15)",
+                      border: vp.vip ? undefined : "3px solid rgba(108,92,231,0.3)",
                       display: "flex",
-                      flexDirection: "column",
-                      gap: 6,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      overflow: "hidden",
                     }}
                   >
+                    {vpIsImg ? (
+                      <img
+                        src={vpAvatar}
+                        alt=""
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                          borderRadius: 40,
+                        }}
+                      />
+                    ) : vpAvatar && vpAvatar.length <= 4 ? (
+                      vpAvatar
+                    ) : (
+                      "👤"
+                    )}
+                  </div>
+                  {vp.globalRole === "official" && !isSuperAdmin(vp) && (
+                    <OfficialBadge size="sm" />
+                  )}
+                </div>
+                <div style={{ textAlign: "center", marginTop: 4 }}>
+                  <p style={{ fontSize: 18, fontWeight: 900 }}>{vpName}</p>
+                  <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", marginTop: 4 }}>
+                    Level {vpLevel} · {vpXp} XP
+                  </p>
+                  {vpBio && (
                     <p
                       style={{
-                        fontSize: 11,
-                        color: "rgba(255,150,150,0.5)",
-                        fontWeight: 600,
-                        textAlign: "center",
-                        marginBottom: 4,
+                        fontSize: 12,
+                        color: "rgba(255,255,255,0.6)",
+                        marginTop: 6,
+                        lineHeight: 1.5,
                       }}
                     >
-                      {isUserBanned(viewingProfile) ? "🔴 User is currently BANNED" : "🟢 User is active"}
+                      {vpBio}
                     </p>
-
-                    {(["4h", "24h", "7d", "permanent"] as const).map((duration) => {
-                      let label = "";
-                      let desc = "";
-                      let icon = "";
-                      if (duration === "4h") {
-                        label = "4 Hours Ban";
-                        desc = "Temporary restriction";
-                        icon = "⏰";
-                      } else if (duration === "24h") {
-                        label = "24 Hours Ban";
-                        desc = "Daily restriction";
-                        icon = "📅";
-                      } else if (duration === "7d") {
-                        label = "7 Days Ban";
-                        desc = "Weekly restriction";
-                        icon = "📆";
-                      } else {
-                        label = "Permanent ID Ban";
-                        desc = "Total access block";
-                        icon = "🚫";
+                  )}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 16,
+                    marginTop: 4,
+                    flexWrap: "wrap",
+                    justifyContent: "center",
+                  }}
+                >
+                  <div style={{ textAlign: "center" }}>
+                    <p style={{ fontSize: 16, fontWeight: 900 }}>{vpFollowers}</p>
+                    <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Followers</p>
+                  </div>
+                  <div style={{ textAlign: "center" }}>
+                    <p style={{ fontSize: 16, fontWeight: 900 }}>{vpFollowing}</p>
+                    <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Following</p>
+                  </div>
+                  <div style={{ textAlign: "center" }}>
+                    <p style={{ fontSize: 16, fontWeight: 900 }}>{vpFriends}</p>
+                    <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Friends</p>
+                  </div>
+                  <div style={{ textAlign: "center" }}>
+                    <p style={{ fontSize: 16, fontWeight: 900 }}>🎁 {vpEarnings}</p>
+                    <p style={{ fontSize: 9, color: "rgba(162,155,254,0.4)" }}>Gifts</p>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 10, marginTop: 8, width: "100%" }}>
+                  <button
+                    className="btn btn-primary"
+                    style={{ flex: 1, fontSize: 13, padding: "12px 0", borderRadius: 14 }}
+                    onClick={async () => {
+                      try {
+                        await getOrCreateConversation(
+                          user.uid,
+                          userName,
+                          userAvatarStr,
+                          vp.uid,
+                          vpName,
+                          vpAvatar
+                        );
+                        setViewingProfile(null);
+                        closeSubPage();
+                        if (onMessage) onMessage(vp.uid);
+                      } catch {
+                        showToast("Could not open chat", "error");
                       }
-                      return (
+                    }}
+                  >
+                    💬 Message
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ flex: 1, fontSize: 13, padding: "12px 0", borderRadius: 14 }}
+                    onClick={async () => {
+                      try {
+                        if (vpIsFollowing) {
+                          showToast("Already following!", "info");
+                        } else {
+                          const res = await followUser(user.uid, vp.uid);
+                          showToast(
+                            res.isMutual ? "You're now friends!" : "Followed!",
+                            "success"
+                          );
+                        }
+                      } catch {
+                        showToast("Follow failed", "error");
+                      }
+                    }}
+                  >
+                    {vpIsFollowing ? "✅ Following" : "➕ Follow"}
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ flex: 1, fontSize: 13, padding: "12px 0", borderRadius: 14 }}
+                    onClick={async () => {
+                      try {
+                        await sendFriendRequest(
+                          user.uid,
+                          userName,
+                          userAvatarStr,
+                          vp.uid
+                        );
+                        showToast("Friend request sent!", "success");
+                      } catch {
+                        showToast("Request failed", "error");
+                      }
+                    }}
+                  >
+                    🤝 Add Friend
+                  </button>
+                </div>
+
+                {isAdmin && !isSuperAdmin(vp) && (
+                  <div style={{ display: "flex", gap: 8, width: "100%", marginTop: 8 }}>
+                    <button
+                      disabled={modLoading}
+                      onClick={async () => {
+                        if (!confirm(`Delete ${vpName}'s profile picture?`)) return;
+                        setModLoading(true);
+                        try {
+                          await deleteUserAvatar(vp.uid);
+                          const refreshed = await getUser(vp.uid);
+                          if (refreshed) setViewingProfile(refreshed);
+                          showToast("Profile picture deleted", "success");
+                        } catch {
+                          showToast("Failed to delete DP", "error");
+                        }
+                        setModLoading(false);
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: "11px 0",
+                        borderRadius: 12,
+                        background: "rgba(255,60,60,0.08)",
+                        border: "1px solid rgba(255,60,60,0.2)",
+                        color: "#ff5555",
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: "pointer",
+                        opacity: modLoading ? 0.5 : 1,
+                      }}
+                    >
+                      🗑️ Delete DP
+                    </button>
+                    <button
+                      disabled={modLoading}
+                      onClick={async () => {
+                        if (!confirm(`Reset ${vpName}'s name to "Galaxy User"?`)) return;
+                        setModLoading(true);
+                        try {
+                          await resetUserName(vp.uid);
+                          const refreshed = await getUser(vp.uid);
+                          if (refreshed) setViewingProfile(refreshed);
+                          showToast("Name reset to Galaxy User", "success");
+                        } catch {
+                          showToast("Failed to reset name", "error");
+                        }
+                        setModLoading(false);
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: "11px 0",
+                        borderRadius: 12,
+                        background: "rgba(255,165,0,0.08)",
+                        border: "1px solid rgba(255,165,0,0.2)",
+                        color: "#ff9933",
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: "pointer",
+                        opacity: modLoading ? 0.5 : 1,
+                      }}
+                    >
+                      🔄 Reset Name
+                    </button>
+                  </div>
+                )}
+
+                {isAdmin && !isSuperAdmin(vp) && (
+                  <div style={{ width: "100%", marginTop: 8 }}>
+                    <button
+                      onClick={() => setShowBanMenu(!showBanMenu)}
+                      style={{
+                        width: "100%",
+                        padding: "13px 0",
+                        borderRadius: 14,
+                        background:
+                          "linear-gradient(135deg, rgba(80,20,60,0.4), rgba(40,10,30,0.6))",
+                        border: "1px solid rgba(255,60,60,0.25)",
+                        color: "#ff6666",
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 8,
+                      }}
+                    >
+                      🛡️ Manage User {showBanMenu ? "▲" : "▼"}
+                    </button>
+
+                    {showBanMenu && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          background:
+                            "linear-gradient(135deg, rgba(30,10,25,0.95), rgba(20,8,35,0.98))",
+                          border: "1px solid rgba(255,60,60,0.15)",
+                          borderRadius: 16,
+                          padding: 12,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                        }}
+                      >
+                        <p
+                          style={{
+                            fontSize: 11,
+                            color: "rgba(255,150,150,0.5)",
+                            fontWeight: 600,
+                            textAlign: "center",
+                            marginBottom: 4,
+                          }}
+                        >
+                          {isUserBanned(vp)
+                            ? "🔴 User is currently BANNED"
+                            : "🟢 User is active"}
+                        </p>
+
+                        {(["4h", "24h", "7d", "permanent"] as const).map(duration => {
+                          let label = "";
+                          let desc = "";
+                          let icon = "";
+                          if (duration === "4h") {
+                            label = "4 Hours Ban";
+                            desc = "Temporary restriction";
+                            icon = "⏰";
+                          } else if (duration === "24h") {
+                            label = "24 Hours Ban";
+                            desc = "Daily restriction";
+                            icon = "📅";
+                          } else if (duration === "7d") {
+                            label = "7 Days Ban";
+                            desc = "Weekly restriction";
+                            icon = "📆";
+                          } else {
+                            label = "Permanent ID Ban";
+                            desc = "Total access block";
+                            icon = "🚫";
+                          }
+                          return (
+                            <button
+                              key={duration}
+                              disabled={banLoading}
+                              onClick={async () => {
+                                if (
+                                  !confirm(
+                                    `Are you sure you want to apply "${label}" to ${vpName}?`
+                                  )
+                                )
+                                  return;
+                                setBanLoading(true);
+                                try {
+                                  await banUser(vp.uid, duration, user.uid);
+                                  const refreshed = await getUser(vp.uid);
+                                  if (refreshed) setViewingProfile(refreshed);
+                                  showToast(
+                                    `${vpName} has been banned (${label})`,
+                                    "success"
+                                  );
+                                } catch {
+                                  showToast("Ban failed", "error");
+                                }
+                                setBanLoading(false);
+                              }}
+                              style={{
+                                padding: "11px 14px",
+                                borderRadius: 12,
+                                background: "rgba(255,40,40,0.08)",
+                                border: "1px solid rgba(255,60,60,0.15)",
+                                color: duration === "permanent" ? "#ff3333" : "#ff5555",
+                                fontWeight: duration === "permanent" ? 800 : 600,
+                                fontSize: 13,
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 10,
+                                textAlign: "left",
+                                opacity: banLoading ? 0.5 : 1,
+                              }}
+                            >
+                              <span style={{ fontSize: 18 }}>{icon}</span>
+                              <div>
+                                <div>{label}</div>
+                                <div
+                                  style={{
+                                    fontSize: 10,
+                                    color: "rgba(255,150,150,0.4)",
+                                    fontWeight: 400,
+                                  }}
+                                >
+                                  {desc}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+
+                        <div
+                          style={{
+                            height: 1,
+                            background: "rgba(255,255,255,0.06)",
+                            margin: "4px 0",
+                          }}
+                        />
+
                         <button
-                          key={duration}
-                          disabled={banLoading}
+                          disabled={banLoading || !isUserBanned(vp)}
                           onClick={async () => {
-                            if (
-                              !confirm(
-                                `Are you sure you want to apply "${label}" to ${viewingProfile!.name}?`
-                              )
-                            )
-                              return;
+                            if (!confirm(`Remove ban from ${vpName}?`)) return;
                             setBanLoading(true);
                             try {
-                              await banUser(viewingProfile!.uid, duration, user.uid);
-                              const refreshed = await getUser(viewingProfile!.uid);
+                              await unbanUser(vp.uid, user.uid);
+                              const refreshed = await getUser(vp.uid);
                               if (refreshed) setViewingProfile(refreshed);
-                              showToast(`${viewingProfile!.name} has been banned (${label})`, "success");
+                              showToast(`${vpName} has been unbanned`, "success");
                             } catch {
-                              showToast("Ban failed", "error");
+                              showToast("Unban failed", "error");
                             }
                             setBanLoading(false);
                           }}
                           style={{
                             padding: "11px 14px",
                             borderRadius: 12,
-                            background: "rgba(255,40,40,0.08)",
-                            border: "1px solid rgba(255,60,60,0.15)",
-                            color: duration === "permanent" ? "#ff3333" : "#ff5555",
-                            fontWeight: duration === "permanent" ? 800 : 600,
+                            background: "rgba(0,200,100,0.08)",
+                            border: "1px solid rgba(0,200,100,0.2)",
+                            color: isUserBanned(vp)
+                              ? "#00cc66"
+                              : "rgba(0,200,100,0.3)",
+                            fontWeight: 700,
                             fontSize: 13,
-                            cursor: "pointer",
+                            cursor: isUserBanned(vp) ? "pointer" : "default",
                             display: "flex",
                             alignItems: "center",
                             gap: 10,
-                            textAlign: "left",
-                            opacity: banLoading ? 0.5 : 1,
+                            opacity: banLoading || !isUserBanned(vp) ? 0.4 : 1,
                           }}
                         >
-                          <span style={{ fontSize: 18 }}>{icon}</span>
+                          <span style={{ fontSize: 18 }}>✅</span>
                           <div>
-                            <div>{label}</div>
-                            <div style={{ fontSize: 10, color: "rgba(255,150,150,0.4)", fontWeight: 400 }}>
-                              {desc}
+                            <div>Remove Ban</div>
+                            <div
+                              style={{
+                                fontSize: 10,
+                                color: "rgba(0,200,100,0.4)",
+                                fontWeight: 400,
+                              }}
+                            >
+                              Restore access
                             </div>
                           </div>
                         </button>
-                      );
-                    })}
-
-                    <div style={{ height: 1, background: "rgba(255,255,255,0.06)", margin: "4px 0" }} />
-
-                    <button
-                      disabled={banLoading || !isUserBanned(viewingProfile)}
-                      onClick={async () => {
-                        if (
-                          !confirm(
-                            `Remove ban from ${viewingProfile!.name}? They will be able to access the app again.`
-                          )
-                        )
-                          return;
-                        setBanLoading(true);
-                        try {
-                          await unbanUser(viewingProfile!.uid, user.uid);
-                          const refreshed = await getUser(viewingProfile!.uid);
-                          if (refreshed) setViewingProfile(refreshed);
-                          showToast(`${viewingProfile!.name} has been unbanned`, "success");
-                        } catch {
-                          showToast("Unban failed", "error");
-                        }
-                        setBanLoading(false);
-                      }}
-                      style={{
-                        padding: "11px 14px",
-                        borderRadius: 12,
-                        background: "rgba(0,200,100,0.08)",
-                        border: "1px solid rgba(0,200,100,0.2)",
-                        color: isUserBanned(viewingProfile) ? "#00cc66" : "rgba(0,200,100,0.3)",
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: isUserBanned(viewingProfile) ? "pointer" : "default",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        opacity: banLoading || !isUserBanned(viewingProfile) ? 0.4 : 1,
-                      }}
-                    >
-                      <span style={{ fontSize: 18 }}>✅</span>
-                      <div>
-                        <div>Remove Ban</div>
-                        <div style={{ fontSize: 10, color: "rgba(0,200,100,0.4)", fontWeight: 400 }}>
-                          Restore access
-                        </div>
                       </div>
-                    </button>
-
-                    <button
-                      disabled={banLoading}
-                      onClick={async () => {
-                        if (
-                          !confirm(
-                            `Device ban ${viewingProfile!.name}? Their device will be permanently blocked.`
-                          )
-                        )
-                          return;
-                        setBanLoading(true);
-                        try {
-                          await deviceBanUser(viewingProfile!.uid, user.uid);
-                          const refreshed = await getUser(viewingProfile!.uid);
-                          if (refreshed) setViewingProfile(refreshed);
-                          showToast(`${viewingProfile!.name} device banned!`, "success");
-                        } catch {
-                          showToast("Device ban failed", "error");
-                        }
-                        setBanLoading(false);
-                      }}
-                      style={{
-                        padding: "11px 14px",
-                        borderRadius: 12,
-                        background: viewingProfile.deviceBanned
-                          ? "rgba(255,60,60,0.04)"
-                          : "rgba(255,60,60,0.08)",
-                        border: "1px solid rgba(255,60,60,0.15)",
-                        color: viewingProfile.deviceBanned ? "rgba(255,60,60,0.35)" : "#ff5555",
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: viewingProfile.deviceBanned ? "default" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        opacity: banLoading || viewingProfile.deviceBanned ? 0.4 : 1,
-                      }}
-                    >
-                      <span style={{ fontSize: 18 }}>📱</span>
-                      <div>
-                        <div>{viewingProfile.deviceBanned ? "Already Device Banned" : "Device Ban"}</div>
-                        <div style={{ fontSize: 10, color: "rgba(255,150,150,0.4)", fontWeight: 400 }}>
-                          Block device permanently
-                        </div>
-                      </div>
-                    </button>
-
-                    {viewingProfile.deviceBanned && (
-                      <button
-                        disabled={banLoading}
-                        onClick={async () => {
-                          if (!confirm(`Remove device ban from ${viewingProfile!.name}?`)) return;
-                          setBanLoading(true);
-                          try {
-                            await unbanUser(viewingProfile!.uid, user.uid);
-                            const { update: fbUpdate, ref: fbRef } = await import("firebase/database");
-                            const { db: fbDb } = await import("../lib/firebase");
-                            await fbUpdate(fbRef(fbDb, `users/${viewingProfile!.uid}`), { deviceBanned: false });
-                            const refreshed = await getUser(viewingProfile!.uid);
-                            if (refreshed) setViewingProfile(refreshed);
-                            showToast(`${viewingProfile!.name} device ban removed!`, "success");
-                          } catch {
-                            showToast("Failed to remove device ban", "error");
-                          }
-                          setBanLoading(false);
-                        }}
-                        style={{
-                          padding: "11px 14px",
-                          borderRadius: 12,
-                          background: "rgba(0,200,100,0.08)",
-                          border: "1px solid rgba(0,200,100,0.2)",
-                          color: "#00cc66",
-                          fontWeight: 700,
-                          fontSize: 13,
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 10,
-                          opacity: banLoading ? 0.4 : 1,
-                        }}
-                      >
-                        <span style={{ fontSize: 18 }}>✅</span>
-                        <div>
-                          <div>Remove Device Ban</div>
-                          <div style={{ fontSize: 10, color: "rgba(0,200,100,0.4)", fontWeight: 400 }}>
-                            Unblock device
-                          </div>
-                        </div>
-                      </button>
                     )}
-
-                    <div style={{ height: 1, background: "rgba(191,0,255,0.1)", margin: "4px 0" }} />
-
-                    <button
-                      disabled={banLoading || viewingProfile.shadowBanned}
-                      onClick={async () => {
-                        if (
-                          !confirm(
-                            `Shadow ban ${viewingProfile!.name}? They can still use the app but messages will be hidden.`
-                          )
-                        )
-                          return;
-                        setBanLoading(true);
-                        try {
-                          await shadowBanUser(viewingProfile!.uid, user.uid);
-                          const refreshed = await getUser(viewingProfile!.uid);
-                          if (refreshed) setViewingProfile(refreshed);
-                          showToast(`${viewingProfile!.name} shadow banned!`, "success");
-                        } catch {
-                          showToast("Shadow ban failed", "error");
-                        }
-                        setBanLoading(false);
-                      }}
-                      style={{
-                        padding: "11px 14px",
-                        borderRadius: 12,
-                        background: viewingProfile.shadowBanned
-                          ? "rgba(191,0,255,0.04)"
-                          : "rgba(191,0,255,0.08)",
-                        border: "1px solid rgba(191,0,255,0.15)",
-                        color: viewingProfile.shadowBanned ? "rgba(191,0,255,0.35)" : "#bf00ff",
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: viewingProfile.shadowBanned ? "default" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        opacity: banLoading || viewingProfile.shadowBanned ? 0.4 : 1,
-                      }}
-                    >
-                      <span style={{ fontSize: 18 }}>👻</span>
-                      <div>
-                        <div>{viewingProfile.shadowBanned ? "Already Shadow Banned" : "Shadow Ban"}</div>
-                        <div style={{ fontSize: 10, color: "rgba(191,0,255,0.4)", fontWeight: 400 }}>
-                          Hide messages silently
-                        </div>
-                      </div>
-                    </button>
-
-                    {viewingProfile.shadowBanned && (
-                      <button
-                        disabled={banLoading}
-                        onClick={async () => {
-                          if (!confirm(`Lift shadow ban from ${viewingProfile!.name}?`)) return;
-                          setBanLoading(true);
-                          try {
-                            await removeShadowBan(viewingProfile!.uid, user.uid);
-                            const refreshed = await getUser(viewingProfile!.uid);
-                            if (refreshed) setViewingProfile(refreshed);
-                            showToast(`Shadow ban lifted from ${viewingProfile!.name}`, "success");
-                          } catch {
-                            showToast("Failed to lift shadow ban", "error");
-                          }
-                          setBanLoading(false);
-                        }}
-                        style={{
-                          padding: "11px 14px",
-                          borderRadius: 12,
-                          background: "rgba(0,200,100,0.08)",
-                          border: "1px solid rgba(0,200,100,0.2)",
-                          color: "#00cc66",
-                          fontWeight: 700,
-                          fontSize: 13,
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 10,
-                          opacity: banLoading ? 0.4 : 1,
-                        }}
-                      >
-                        <span style={{ fontSize: 18 }}>✅</span>
-                        <div>
-                          <div>Lift Shadow Ban</div>
-                          <div style={{ fontSize: 10, color: "rgba(0,200,100,0.4)", fontWeight: 400 }}>
-                            Restore message visibility
-                          </div>
-                        </div>
-                      </button>
-                    )}
-
-                    <div style={{ height: 1, background: "rgba(255,255,255,0.06)", margin: "4px 0" }} />
-
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-                      {viewingProfile.isBanned && (
-                        <span
-                          style={{
-                            fontSize: 9,
-                            fontWeight: 800,
-                            padding: "3px 8px",
-                            borderRadius: 8,
-                            background: "rgba(255,60,60,0.15)",
-                            border: "1px solid rgba(255,60,60,0.3)",
-                            color: "#ff5555",
-                          }}
-                        >
-                          🔴 BANNED
-                        </span>
-                      )}
-                      {viewingProfile.deviceBanned && (
-                        <span
-                          style={{
-                            fontSize: 9,
-                            fontWeight: 800,
-                            padding: "3px 8px",
-                            borderRadius: 8,
-                            background: "rgba(255,60,60,0.15)",
-                            border: "1px solid rgba(255,60,60,0.3)",
-                            color: "#ff3333",
-                          }}
-                        >
-                          📱 DEVICE BANNED
-                        </span>
-                      )}
-                      {viewingProfile.shadowBanned && (
-                        <span
-                          style={{
-                            fontSize: 9,
-                            fontWeight: 800,
-                            padding: "3px 8px",
-                            borderRadius: 8,
-                            background: "rgba(191,0,255,0.15)",
-                            border: "1px solid rgba(191,0,255,0.3)",
-                            color: "#bf00ff",
-                          }}
-                        >
-                          👻 SHADOW BANNED
-                        </span>
-                      )}
-                      {!viewingProfile.isBanned &&
-                        !viewingProfile.deviceBanned &&
-                        !viewingProfile.shadowBanned && (
-                          <span
-                            style={{
-                              fontSize: 9,
-                              fontWeight: 800,
-                              padding: "3px 8px",
-                              borderRadius: 8,
-                              background: "rgba(0,230,118,0.1)",
-                              border: "1px solid rgba(0,230,118,0.25)",
-                              color: "#00e676",
-                            }}
-                          >
-                            🟢 ACTIVE
-                          </span>
-                        )}
-                    </div>
                   </div>
                 )}
               </div>
-            )}
-          </div>
+            );
+          })()}
         </BottomSheet>
       )}
 
-      {/* ===== BLOCKED USERS ===== */}
       {showBlocked && (
         <BottomSheet
           onClose={() => {
@@ -1937,7 +2028,15 @@ export default function ProfilePage({
             setShowBlocked(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
             <h2 style={{ fontSize: 18, fontWeight: 900 }}>🚫 Blocked Users</h2>
             <button
               onClick={() => {
@@ -1957,9 +2056,11 @@ export default function ProfilePage({
           </div>
           <div style={{ flex: 1, overflowY: "auto" }}>
             {blockedProfiles.length === 0 ? (
-              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>No blocked users</p>
+              <p style={{ textAlign: "center", color: "rgba(162,155,254,0.3)", padding: 32 }}>
+                No blocked users
+              </p>
             ) : (
-              blockedProfiles.map((bp) => (
+              blockedProfiles.map(bp => (
                 <div
                   key={bp.uid}
                   style={{
@@ -1970,9 +2071,13 @@ export default function ProfilePage({
                     borderBottom: "1px solid rgba(255,255,255,0.04)",
                   }}
                 >
-                  <span style={{ fontSize: 24 }}>{bp.avatar}</span>
+                  <span style={{ fontSize: 24 }}>
+                    {safeStr(bp.avatar, "👤").slice(0, 4)}
+                  </span>
                   <div style={{ flex: 1 }}>
-                    <p style={{ fontSize: 14, fontWeight: 700 }}>{bp.name}</p>
+                    <p style={{ fontSize: 14, fontWeight: 700 }}>
+                      {safeStr(bp.name, "User")}
+                    </p>
                   </div>
                   <button
                     className="btn btn-ghost btn-sm"
@@ -1998,7 +2103,6 @@ export default function ProfilePage({
         />
       )}
 
-      {/* ===== SEARCH ===== */}
       {showSearch && (
         <BottomSheet
           onClose={() => {
@@ -2008,7 +2112,15 @@ export default function ProfilePage({
             setSearchQuery("");
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
             <h2 style={{ fontSize: 18, fontWeight: 900 }}>🔍 Find Users</h2>
             <button
               onClick={() => {
@@ -2033,8 +2145,8 @@ export default function ProfilePage({
               className="input-field"
               placeholder="Search by name..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && handleSearch()}
               style={{ flex: 1, borderRadius: 14, padding: "12px 14px" }}
             />
             <button className="btn btn-primary btn-sm" onClick={handleSearch}>
@@ -2042,8 +2154,10 @@ export default function ProfilePage({
             </button>
           </div>
           <div style={{ flex: 1, overflowY: "auto" }}>
-            {searchResults.map((sr) => {
-              const isFriend = (user.friendsList || []).includes(sr.uid);
+            {searchResults.map(sr => {
+              const isFriend = safeList(
+                (user as any).friendsList || (user as any).friends
+              ).includes(sr.uid);
               return (
                 <div
                   key={sr.uid}
@@ -2055,13 +2169,21 @@ export default function ProfilePage({
                     borderBottom: "1px solid rgba(255,255,255,0.04)",
                   }}
                 >
-                  <span style={{ fontSize: 24 }}>{sr.avatar}</span>
+                  <span style={{ fontSize: 24 }}>
+                    {safeStr(sr.avatar, "👤").slice(0, 4)}
+                  </span>
                   <div style={{ flex: 1 }}>
-                    <p style={{ fontSize: 14, fontWeight: 700 }}>{sr.name}</p>
-                    <p style={{ fontSize: 10, color: "rgba(162,155,254,0.35)" }}>Lv.{sr.level}</p>
+                    <p style={{ fontSize: 14, fontWeight: 700 }}>
+                      {safeStr(sr.name, "User")}
+                    </p>
+                    <p style={{ fontSize: 10, color: "rgba(162,155,254,0.35)" }}>
+                      Lv.{safeNum(sr.level, 1)}
+                    </p>
                   </div>
                   {isFriend ? (
-                    <span style={{ fontSize: 11, color: "#00e676", fontWeight: 600 }}>Friends</span>
+                    <span style={{ fontSize: 11, color: "#00e676", fontWeight: 600 }}>
+                      Friends
+                    </span>
                   ) : (
                     <button
                       className="btn btn-primary btn-sm"
@@ -2088,7 +2210,6 @@ export default function ProfilePage({
         />
       )}
 
-      {/* ===== HELP ===== */}
       {showHelp && (
         <BottomSheet
           onClose={() => {
@@ -2097,7 +2218,15 @@ export default function ProfilePage({
             setShowHelpArticle(null);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
             {showHelpArticle ? (
               <button
                 onClick={() => setShowHelpArticle(null)}
@@ -2139,7 +2268,7 @@ export default function ProfilePage({
           <div style={{ flex: 1, overflowY: "auto" }}>
             {showHelpArticle ? (
               (() => {
-                const article = HELP_ARTICLES.find((a) => a.id === showHelpArticle);
+                const article = HELP_ARTICLES.find(a => a.id === showHelpArticle);
                 if (!article) return null;
                 return (
                   <div style={{ padding: "0 4px" }}>
@@ -2147,7 +2276,13 @@ export default function ProfilePage({
                       <span style={{ fontSize: 32 }}>{article.icon}</span>
                       <h3 style={{ fontSize: 17, fontWeight: 800 }}>{article.title}</h3>
                     </div>
-                    <p style={{ fontSize: 14, color: "rgba(255,255,255,0.75)", lineHeight: 1.8 }}>
+                    <p
+                      style={{
+                        fontSize: 14,
+                        color: "rgba(255,255,255,0.75)",
+                        lineHeight: 1.8,
+                      }}
+                    >
                       {article.content}
                     </p>
                   </div>
@@ -2155,7 +2290,7 @@ export default function ProfilePage({
               })()
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {HELP_ARTICLES.map((article) => (
+                {HELP_ARTICLES.map(article => (
                   <button
                     key={article.id}
                     onClick={() => setShowHelpArticle(article.id)}
@@ -2170,13 +2305,12 @@ export default function ProfilePage({
                       cursor: "pointer",
                       fontFamily: "inherit",
                       width: "100%",
-                      transition: "background 0.15s",
                       textAlign: "left",
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(108,92,231,0.08)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.03)")}
                   >
-                    <span style={{ fontSize: 22, width: 28, textAlign: "center" }}>{article.icon}</span>
+                    <span style={{ fontSize: 22, width: 28, textAlign: "center" }}>
+                      {article.icon}
+                    </span>
                     <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: "rgba(255,255,255,0.8)" }}>
                       {article.title}
                     </span>
@@ -2204,7 +2338,6 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* ===== ADMIN PANEL ===== */}
       {showAdminPanel && (
         <BottomSheet
           onClose={() => {
@@ -2212,8 +2345,18 @@ export default function ProfilePage({
             setShowAdminPanel(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 900, color: "#FFD700" }}>🛡️ Admin Panel</h2>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
+            <h2 style={{ fontSize: 18, fontWeight: 900, color: "#FFD700" }}>
+              🛡️ Admin Panel
+            </h2>
             <button
               onClick={() => {
                 closeSubPage();
@@ -2231,8 +2374,14 @@ export default function ProfilePage({
             </button>
           </div>
           <div style={{ flex: 1, overflowY: "auto" }}>
-            {/* Official Promoter */}
-            <div className="card" style={{ padding: 16, marginBottom: 14, border: "1px solid rgba(255,215,0,0.2)" }}>
+            <div
+              className="card"
+              style={{
+                padding: 16,
+                marginBottom: 14,
+                border: "1px solid rgba(255,215,0,0.2)",
+              }}
+            >
               <h3 style={{ fontSize: 14, fontWeight: 800, marginBottom: 12, color: "#FFD700" }}>
                 👑 Official Promoter
               </h3>
@@ -2243,7 +2392,7 @@ export default function ProfilePage({
                 <input
                   type="text"
                   value={adminPromoteId}
-                  onChange={(e) => {
+                  onChange={e => {
                     setAdminPromoteId(e.target.value);
                     setAdminLookupResult(null);
                   }}
@@ -2299,16 +2448,22 @@ export default function ProfilePage({
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
+                        overflow: "hidden",
                       }}
                     >
-                      {adminLookupResult.avatar?.startsWith("http") ? (
+                      {safeStr(adminLookupResult.avatar).startsWith("http") ? (
                         <img
-                          src={adminLookupResult.avatar}
+                          src={safeStr(adminLookupResult.avatar)}
                           alt=""
-                          style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }}
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            borderRadius: "50%",
+                            objectFit: "cover",
+                          }}
                         />
                       ) : (
-                        adminLookupResult.avatar
+                        safeStr(adminLookupResult.avatar, "👤").slice(0, 4)
                       )}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -2321,20 +2476,16 @@ export default function ProfilePage({
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {adminLookupResult.name}
-                      </p>
-                      <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", fontFamily: "monospace" }}>
-                        ID: {adminLookupResult.userId}
+                        {safeStr(adminLookupResult.name, "User")}
                       </p>
                       <p
                         style={{
-                          fontSize: 10,
-                          color: adminLookupResult.globalRole === "official" ? "#FFD700" : "rgba(162,155,254,0.4)",
-                          fontWeight: 700,
-                          marginTop: 2,
+                          fontSize: 11,
+                          color: "rgba(162,155,254,0.5)",
+                          fontFamily: "monospace",
                         }}
                       >
-                        {adminLookupResult.globalRole === "official" ? "🛡️ Official" : "👤 Regular User"}
+                        ID: {safeStr((adminLookupResult as any).userId || adminLookupResult.uid)}
                       </p>
                     </div>
                   </div>
@@ -2343,7 +2494,8 @@ export default function ProfilePage({
                       <button
                         className="btn btn-full btn-sm"
                         style={{
-                          background: "linear-gradient(135deg, rgba(255,215,0,0.25), rgba(255,215,0,0.1))",
+                          background:
+                            "linear-gradient(135deg, rgba(255,215,0,0.25), rgba(255,215,0,0.1))",
                           border: "1px solid rgba(255,215,0,0.4)",
                           color: "#FFD700",
                           fontWeight: 800,
@@ -2352,7 +2504,7 @@ export default function ProfilePage({
                         onClick={handlePromoteOfficial}
                         disabled={adminLoading}
                       >
-                        {adminLoading ? "Processing..." : "👑 Promote to Official"}
+                        👑 Promote to Official
                       </button>
                     ) : (
                       <button
@@ -2361,570 +2513,12 @@ export default function ProfilePage({
                         onClick={handleDemoteOfficial}
                         disabled={adminLoading}
                       >
-                        {adminLoading ? "Processing..." : "❌ Remove Official"}
+                        ❌ Remove Official
                       </button>
                     )}
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Frame Assigner */}
-            <div className="card" style={{ padding: 16, border: "1px solid rgba(255,215,0,0.2)" }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, marginBottom: 8, color: "#FFD700" }}>🖼️ Frame Assigner</h3>
-              <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", lineHeight: 1.6 }}>
-                Officials automatically receive a golden frame on their avatar. The frame{" "}
-                <span style={{ color: "rgba(255,215,0,0.7)", fontFamily: "monospace" }}>
-                  official_frame.png
-                </span>{" "}
-                is assigned when promoted.
-              </p>
-              <div
-                style={{
-                  marginTop: 12,
-                  padding: 12,
-                  borderRadius: 12,
-                  background: "rgba(255,215,0,0.04)",
-                  border: "1px solid rgba(255,215,0,0.1)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                }}
-              >
-                <div
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 20,
-                    border: "2.5px solid #FFD700",
-                    boxShadow: "0 0 12px rgba(255,215,0,0.4), 0 0 24px rgba(255,215,0,0.15)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 18,
-                    background: "rgba(108,92,231,0.12)",
-                  }}
-                >
-                  👤
-                </div>
-                <div>
-                  <p style={{ fontSize: 12, fontWeight: 700, color: "#FFD700" }}>Golden Frame Preview</p>
-                  <p style={{ fontSize: 10, color: "rgba(162,155,254,0.4)" }}>Active on all Official avatars</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Wallet Admin */}
-            <div
-              className="card"
-              style={{ padding: 16, marginTop: 14, border: "1px solid rgba(0,255,200,0.2)" }}
-            >
-              <h3 style={{ fontSize: 14, fontWeight: 800, marginBottom: 12, color: "#00ffc8" }}>💰 Wallet Admin</h3>
-              <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", marginBottom: 10 }}>
-                Edit any user's diamond balance
-              </p>
-              <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-                <input
-                  type="text"
-                  value={walletEditId}
-                  onChange={(e) => {
-                    setWalletEditId(e.target.value);
-                    setWalletEditUser(null);
-                  }}
-                  placeholder="Enter User ID..."
-                  style={{
-                    flex: 1,
-                    padding: "10px 14px",
-                    borderRadius: 12,
-                    border: "1px solid rgba(0,255,200,0.2)",
-                    background: "rgba(255,255,255,0.04)",
-                    color: "#fff",
-                    fontSize: 13,
-                    fontFamily: "monospace",
-                    outline: "none",
-                  }}
-                />
-                <button
-                  className="btn btn-sm"
-                  style={{
-                    background: "rgba(0,255,200,0.12)",
-                    color: "#00ffc8",
-                    border: "1px solid rgba(0,255,200,0.3)",
-                    fontWeight: 700,
-                    padding: "8px 16px",
-                  }}
-                  onClick={async () => {
-                    if (!walletEditId.trim()) return;
-                    setWalletLoading(true);
-                    try {
-                      const found = await getUserByUserId(walletEditId.trim());
-                      setWalletEditUser(found);
-                      if (found) setWalletNewCoins(String(found.coins || 0));
-                      else showToast("User not found", "warning");
-                    } catch {
-                      showToast("Lookup failed", "error");
-                    }
-                    setWalletLoading(false);
-                  }}
-                  disabled={walletLoading}
-                >
-                  {walletLoading ? "..." : "🔍"}
-                </button>
-              </div>
-              {walletEditUser && (
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 14,
-                    background: "rgba(0,255,200,0.04)",
-                    border: "1px solid rgba(0,255,200,0.12)",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-                    <div
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: 18,
-                        fontSize: 18,
-                        background: "rgba(108,92,231,0.12)",
-                        border: "2px solid rgba(0,255,200,0.3)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {walletEditUser.avatar?.startsWith("http") ? (
-                        <img
-                          src={walletEditUser.avatar}
-                          alt=""
-                          style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }}
-                        />
-                      ) : (
-                        walletEditUser.avatar
-                      )}
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <p style={{ fontSize: 13, fontWeight: 700 }}>{walletEditUser.name}</p>
-                      <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", fontFamily: "monospace" }}>
-                        Current: 💎 {(walletEditUser.coins || 0).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <input
-                      type="number"
-                      value={walletNewCoins}
-                      onChange={(e) => setWalletNewCoins(e.target.value)}
-                      placeholder="New balance..."
-                      style={{
-                        flex: 1,
-                        padding: "10px 14px",
-                        borderRadius: 12,
-                        border: "1px solid rgba(0,255,200,0.2)",
-                        background: "rgba(255,255,255,0.04)",
-                        color: "#fff",
-                        fontSize: 14,
-                        fontWeight: 700,
-                        outline: "none",
-                      }}
-                    />
-                    <button
-                      className="btn btn-sm"
-                      style={{
-                        background: "rgba(0,255,200,0.15)",
-                        color: "#00ffc8",
-                        border: "1px solid rgba(0,255,200,0.3)",
-                        fontWeight: 800,
-                        padding: "10px 20px",
-                      }}
-                      onClick={async () => {
-                        const val = parseInt(walletNewCoins);
-                        if (isNaN(val) || val < 0) {
-                          showToast("Enter a valid amount", "warning");
-                          return;
-                        }
-                        if (!confirm(`Set ${walletEditUser!.name}'s diamonds to ${val.toLocaleString()}?`))
-                          return;
-                        setWalletLoading(true);
-                        try {
-                          await setUserCoins(walletEditUser!.uid, val);
-                          setWalletEditUser({ ...walletEditUser!, coins: val });
-                          showToast(`Diamonds updated to ${val.toLocaleString()}`, "success");
-                        } catch {
-                          showToast("Failed to update diamonds", "error");
-                        }
-                        setWalletLoading(false);
-                      }}
-                      disabled={walletLoading}
-                    >
-                      {walletLoading ? "..." : "✔ Set"}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Global Notice */}
-            <div className="card" style={{ padding: 16, marginTop: 14, border: "1px solid rgba(191,0,255,0.2)" }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, marginBottom: 12, color: "#bf00ff" }}>📢 Global Notice</h3>
-              <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", marginBottom: 10 }}>
-                Send a scrolling alert visible to all users
-              </p>
-              <textarea
-                value={globalAlertText}
-                onChange={(e) => setGlobalAlertText(e.target.value)}
-                placeholder="Type your global alert message..."
-                maxLength={200}
-                style={{
-                  width: "100%",
-                  padding: "12px 14px",
-                  borderRadius: 12,
-                  border: "1px solid rgba(191,0,255,0.2)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "#fff",
-                  fontSize: 13,
-                  fontFamily: "inherit",
-                  outline: "none",
-                  resize: "none",
-                  minHeight: 60,
-                  boxSizing: "border-box",
-                }}
-              />
-              <p style={{ fontSize: 10, color: "rgba(162,155,254,0.3)", textAlign: "right", marginTop: 4 }}>
-                {globalAlertText.length}/200
-              </p>
-              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button
-                  className="btn btn-sm"
-                  style={{
-                    flex: 1,
-                    background: "linear-gradient(135deg, rgba(191,0,255,0.2), rgba(191,0,255,0.08))",
-                    border: "1px solid rgba(191,0,255,0.3)",
-                    color: "#bf00ff",
-                    fontWeight: 800,
-                    padding: "10px 0",
-                  }}
-                  onClick={async () => {
-                    if (!globalAlertText.trim()) {
-                      showToast("Enter a message", "warning");
-                      return;
-                    }
-                    setAlertSending(true);
-                    try {
-                      await sendGlobalAlert(globalAlertText.trim(), user.uid, user.name);
-                      showToast("Global alert sent!", "success");
-                      setGlobalAlertText("");
-                    } catch {
-                      showToast("Failed to send alert", "error");
-                    }
-                    setAlertSending(false);
-                  }}
-                  disabled={alertSending || !globalAlertText.trim()}
-                >
-                  {alertSending ? "Sending..." : "📢 Send Alert"}
-                </button>
-                <button
-                  className="btn btn-sm"
-                  style={{
-                    background: "rgba(255,60,60,0.08)",
-                    border: "1px solid rgba(255,60,60,0.2)",
-                    color: "#ff5555",
-                    fontWeight: 700,
-                    padding: "10px 16px",
-                  }}
-                  onClick={async () => {
-                    if (!confirm("Clear all global alerts?")) return;
-                    try {
-                      await clearGlobalAlerts();
-                      showToast("All alerts cleared", "info");
-                    } catch {
-                      showToast("Failed to clear", "error");
-                    }
-                  }}
-                >
-                  🗑️ Clear
-                </button>
-              </div>
-            </div>
-
-            {/* Official Room Manager */}
-            <div className="card" style={{ padding: 16, marginTop: 14, border: "1px solid rgba(0,255,255,0.2)" }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, marginBottom: 12, color: "#00ffff" }}>🏠 Official Room Manager</h3>
-              <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", marginBottom: 14 }}>
-                Manage Room 11111 • Official room settings
-              </p>
-
-              <div style={{ marginBottom: 14 }}>
-                <label
-                  style={{ fontSize: 11, color: "rgba(0,255,255,0.6)", fontWeight: 700, marginBottom: 6, display: "block" }}
-                >
-                  Room Name
-                </label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input
-                    type="text"
-                    value={ormRoomName}
-                    onChange={(e) => setOrmRoomName(e.target.value)}
-                    placeholder="Room name..."
-                    style={{
-                      flex: 1,
-                      padding: "10px 14px",
-                      borderRadius: 12,
-                      border: "1px solid rgba(0,255,255,0.2)",
-                      background: "rgba(255,255,255,0.04)",
-                      color: "#fff",
-                      fontSize: 13,
-                      outline: "none",
-                    }}
-                  />
-                  <button
-                    className="btn btn-sm"
-                    style={{
-                      background: "rgba(0,255,255,0.12)",
-                      color: "#00ffff",
-                      border: "1px solid rgba(0,255,255,0.3)",
-                      fontWeight: 700,
-                      padding: "8px 16px",
-                    }}
-                    onClick={async () => {
-                      if (!ormRoomName.trim()) return;
-                      setOrmLoading(true);
-                      try {
-                        await updateRoomSettings("11111", { name: ormRoomName.trim() });
-                        showToast("Room name updated!", "success");
-                      } catch {
-                        showToast("Failed", "error");
-                      }
-                      setOrmLoading(false);
-                    }}
-                    disabled={ormLoading}
-                  >
-                    {ormLoading ? "..." : "✔"}
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ marginBottom: 14 }}>
-                <label
-                  style={{ fontSize: 11, color: "rgba(0,255,255,0.6)", fontWeight: 700, marginBottom: 6, display: "block" }}
-                >
-                  Background Theme
-                </label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {ROOM_THEMES.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={async () => {
-                        setOrmTheme(t.id);
-                        setOrmLoading(true);
-                        try {
-                          await updateRoomSettings("11111", { theme: t.id });
-                          showToast(`Theme set to ${t.name}`, "success");
-                        } catch {
-                          showToast("Failed", "error");
-                        }
-                        setOrmLoading(false);
-                      }}
-                      style={{
-                        padding: "6px 14px",
-                        borderRadius: 10,
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                        fontSize: 11,
-                        fontWeight: 700,
-                        background: ormTheme === t.id ? "rgba(0,255,255,0.15)" : "rgba(255,255,255,0.04)",
-                        color: ormTheme === t.id ? "#00ffff" : "rgba(255,255,255,0.4)",
-                        border:
-                          ormTheme === t.id
-                            ? "1px solid rgba(0,255,255,0.3)"
-                            : "1px solid rgba(255,255,255,0.08)",
-                      }}
-                    >
-                      {t.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ marginBottom: 14 }}>
-                <label
-                  style={{ fontSize: 11, color: "rgba(0,255,255,0.6)", fontWeight: 700, marginBottom: 6, display: "block" }}
-                >
-                  Seat Limit
-                </label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  {[8, 10, 12, 16, 20].map((n) => (
-                    <button
-                      key={n}
-                      onClick={async () => {
-                        setOrmSeatCount(String(n));
-                        setOrmLoading(true);
-                        try {
-                          await setRoomSeatCount("11111", n);
-                          showToast(`Seats set to ${n}`, "success");
-                        } catch {
-                          showToast("Failed", "error");
-                        }
-                        setOrmLoading(false);
-                      }}
-                      style={{
-                        flex: 1,
-                        padding: "8px 0",
-                        borderRadius: 10,
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        background: ormSeatCount === String(n) ? "rgba(0,255,255,0.15)" : "rgba(255,255,255,0.04)",
-                        color: ormSeatCount === String(n) ? "#00ffff" : "rgba(255,255,255,0.4)",
-                        border:
-                          ormSeatCount === String(n)
-                            ? "1px solid rgba(0,255,255,0.3)"
-                            : "1px solid rgba(255,255,255,0.08)",
-                      }}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "12px 14px",
-                  borderRadius: 12,
-                  marginBottom: 10,
-                  background: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                }}
-              >
-                <div>
-                  <p style={{ fontSize: 13, fontWeight: 700 }}>🔒 Official Only (Lock Mic)</p>
-                  <p style={{ fontSize: 10, color: "rgba(162,155,254,0.4)" }}>Only admins can use mic</p>
-                </div>
-                <button
-                  onClick={async () => {
-                    const newVal = !ormOfficialOnly;
-                    setOrmOfficialOnly(newVal);
-                    setOrmLoading(true);
-                    try {
-                      await updateRoomSettings("11111", { micPermission: newVal ? "admin_only" : "all" });
-                      showToast(newVal ? "Mic locked to admins" : "Mic open for all", "success");
-                    } catch {
-                      showToast("Failed", "error");
-                    }
-                    setOrmLoading(false);
-                  }}
-                  style={{
-                    width: 48,
-                    height: 28,
-                    borderRadius: 14,
-                    border: "none",
-                    cursor: "pointer",
-                    background: ormOfficialOnly ? "#00ffff" : "rgba(255,255,255,0.12)",
-                    position: "relative",
-                    transition: "background 0.2s",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: 11,
-                      background: "#fff",
-                      position: "absolute",
-                      top: 3,
-                      left: ormOfficialOnly ? 23 : 3,
-                      transition: "left 0.2s",
-                    }}
-                  />
-                </button>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "12px 14px",
-                  borderRadius: 12,
-                  marginBottom: 14,
-                  background: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                }}
-              >
-                <div>
-                  <p style={{ fontSize: 13, fontWeight: 700 }}>🚀 Auto-Entry</p>
-                  <p style={{ fontSize: 10, color: "rgba(162,155,254,0.4)" }}>New users auto-join this room</p>
-                </div>
-                <button
-                  onClick={async () => {
-                    const newVal = !ormAutoEntry;
-                    setOrmAutoEntry(newVal);
-                    setOrmLoading(true);
-                    try {
-                      await setAutoEntryRoom("11111", newVal);
-                      showToast(newVal ? "Auto-entry ON" : "Auto-entry OFF", "success");
-                    } catch {
-                      showToast("Failed", "error");
-                    }
-                    setOrmLoading(false);
-                  }}
-                  style={{
-                    width: 48,
-                    height: 28,
-                    borderRadius: 14,
-                    border: "none",
-                    cursor: "pointer",
-                    background: ormAutoEntry ? "#00ffff" : "rgba(255,255,255,0.12)",
-                    position: "relative",
-                    transition: "background 0.2s",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: 11,
-                      background: "#fff",
-                      position: "absolute",
-                      top: 3,
-                      left: ormAutoEntry ? 23 : 3,
-                      transition: "left 0.2s",
-                    }}
-                  />
-                </button>
-              </div>
-
-              <button
-                className="btn btn-full"
-                style={{
-                  padding: "12px 0",
-                  background: "rgba(255,60,60,0.12)",
-                  border: "1px solid rgba(255,60,60,0.25)",
-                  color: "#ff5555",
-                  fontWeight: 800,
-                }}
-                onClick={async () => {
-                  if (!confirm("Delete ALL empty rooms (0 listeners) except Room 11111?")) return;
-                  setOrmLoading(true);
-                  try {
-                    const count = await wipeDummyRooms();
-                    showToast(`Wiped ${count} dummy rooms!`, "success");
-                  } catch {
-                    showToast("Failed to wipe rooms", "error");
-                  }
-                  setOrmLoading(false);
-                }}
-                disabled={ormLoading}
-              >
-                {ormLoading ? "Wiping..." : "🗑️ Wipe Test Rooms"}
-              </button>
             </div>
           </div>
         </BottomSheet>
@@ -2939,7 +2533,7 @@ export default function ProfilePage({
             closeSubPage();
             setShowBackpack(false);
           }}
-          onVisitStore={(category) => {
+          onVisitStore={category => {
             setShowBackpack(false);
             setShowStorePage(true);
             setStoreCategory(category);
@@ -2947,7 +2541,6 @@ export default function ProfilePage({
         />
       )}
 
-      {/* ===== OFFICIAL RULES ===== */}
       {showOfficialRules && (
         <BottomSheet
           onClose={() => {
@@ -2955,8 +2548,18 @@ export default function ProfilePage({
             setShowOfficialRules(false);
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexShrink: 0 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 900, color: "#00ffff" }}>📜 Official Guidelines</h2>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexShrink: 0,
+            }}
+          >
+            <h2 style={{ fontSize: 18, fontWeight: 900, color: "#00ffff" }}>
+              📜 Official Guidelines
+            </h2>
             <button
               onClick={() => {
                 closeSubPage();
@@ -2975,15 +2578,6 @@ export default function ProfilePage({
           </div>
           <div style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ textAlign: "center", marginBottom: 20 }}>
-              <img
-                src={`${import.meta.env.BASE_URL}assets/official/official_tag.svg`}
-                alt="Official"
-                style={{
-                  height: 28,
-                  filter:
-                    "drop-shadow(0 0 8px rgba(0,206,201,0.5)) drop-shadow(0 0 14px rgba(9,132,227,0.3))",
-                }}
-              />
               <p style={{ fontSize: 11, color: "rgba(162,155,254,0.4)", marginTop: 8 }}>
                 As an Official, you represent the app
               </p>
@@ -3008,36 +2602,23 @@ export default function ProfilePage({
                   border: `1px solid ${item.color}25`,
                 }}
               >
-                <span
-                  style={{ fontSize: 20, flexShrink: 0, filter: `drop-shadow(0 0 4px ${item.color}60)` }}
+                <span style={{ fontSize: 20, flexShrink: 0 }}>{item.icon}</span>
+                <p
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: "rgba(255,255,255,0.85)",
+                    lineHeight: 1.5,
+                  }}
                 >
-                  {item.icon}
-                </span>
-                <p style={{ fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,0.85)", lineHeight: 1.5, letterSpacing: 0.2 }}>
                   {item.rule}
                 </p>
               </div>
             ))}
-            <div
-              style={{
-                marginTop: 16,
-                padding: "14px 16px",
-                borderRadius: 14,
-                textAlign: "center",
-                background: "rgba(0,255,255,0.04)",
-                border: "1px solid rgba(0,255,255,0.12)",
-              }}
-            >
-              <p style={{ fontSize: 11, color: "rgba(0,255,255,0.6)", fontWeight: 700, lineHeight: 1.6 }}>
-                Violation of these rules may result in removal of Official status.
-                Always act with integrity and fairness.
-              </p>
-            </div>
           </div>
         </BottomSheet>
       )}
 
-      {/* ===== FAMILY ===== */}
       {showFamily && (
         <BottomSheet
           onClose={() => {
@@ -3046,17 +2627,22 @@ export default function ProfilePage({
             setShowCreateFamily(false);
           }}
         >
-          <h3 style={{ fontSize: 18, fontWeight: 900, textAlign: "center", marginBottom: 16 }}>👪 Family</h3>
+          <h3 style={{ fontSize: 18, fontWeight: 900, textAlign: "center", marginBottom: 16 }}>
+            👪 Family
+          </h3>
           {myFamily ? (
             <div>
               <div style={{ textAlign: "center", marginBottom: 16 }}>
-                <span style={{ fontSize: 40 }}>{myFamily.icon}</span>
-                <h4 style={{ fontSize: 16, fontWeight: 800, marginTop: 8 }}>{myFamily.name}</h4>
+                <span style={{ fontSize: 40 }}>{safeStr(myFamily.icon, "👑")}</span>
+                <h4 style={{ fontSize: 16, fontWeight: 800, marginTop: 8 }}>
+                  {safeStr(myFamily.name, "Family")}
+                </h4>
                 <p style={{ fontSize: 12, color: "rgba(162,155,254,0.5)" }}>
-                  Level {myFamily.level} • {myFamily.memberCount}/{myFamily.maxMembers} members
+                  Level {safeNum(myFamily.level, 1)} • {safeCount(myFamily.memberCount)}/
+                  {safeCount(myFamily.maxMembers)} members
                 </p>
                 <p style={{ fontSize: 11, color: "rgba(162,155,254,0.4)", marginTop: 4 }}>
-                  {myFamily.description}
+                  {safeStr(myFamily.description)}
                 </p>
               </div>
               {myFamily.announcement && (
@@ -3069,7 +2655,9 @@ export default function ProfilePage({
                     marginBottom: 12,
                   }}
                 >
-                  <p style={{ fontSize: 12, color: "rgba(162,155,254,0.7)" }}>📢 {myFamily.announcement}</p>
+                  <p style={{ fontSize: 12, color: "rgba(162,155,254,0.7)" }}>
+                    📢 {safeStr(myFamily.announcement)}
+                  </p>
                 </div>
               )}
               <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
@@ -3083,7 +2671,9 @@ export default function ProfilePage({
                     border: "1px solid rgba(255,215,0,0.15)",
                   }}
                 >
-                  <p style={{ fontSize: 16, fontWeight: 900, color: "#FFD700" }}>{myFamily.totalGifts.toLocaleString()}</p>
+                  <p style={{ fontSize: 16, fontWeight: 900, color: "#FFD700" }}>
+                    {safeCount(myFamily.totalGifts).toLocaleString()}
+                  </p>
                   <p style={{ fontSize: 10, color: "rgba(162,155,254,0.4)" }}>Total Gifts</p>
                 </div>
                 <div
@@ -3096,11 +2686,15 @@ export default function ProfilePage({
                     border: "1px solid rgba(108,92,231,0.15)",
                   }}
                 >
-                  <p style={{ fontSize: 16, fontWeight: 900, color: "#A29BFE" }}>{myFamily.weeklyGifts.toLocaleString()}</p>
+                  <p style={{ fontSize: 16, fontWeight: 900, color: "#A29BFE" }}>
+                    {safeCount(myFamily.weeklyGifts).toLocaleString()}
+                  </p>
                   <p style={{ fontSize: 10, color: "rgba(162,155,254,0.4)" }}>This Week</p>
                 </div>
               </div>
-              <h5 style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, color: "rgba(255,255,255,0.7)" }}>Members</h5>
+              <h5 style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, color: "rgba(255,255,255,0.7)" }}>
+                Members
+              </h5>
               <div style={{ maxHeight: 200, overflowY: "auto" }}>
                 {Object.values(myFamily.members || {})
                   .sort((a: any, b: any) => {
@@ -3130,10 +2724,14 @@ export default function ProfilePage({
                           background: "rgba(108,92,231,0.12)",
                         }}
                       >
-                        {m.avatar?.length <= 2 ? m.avatar : "👤"}
+                        {safeStr(m.avatar, "👤").length <= 4
+                          ? safeStr(m.avatar, "👤")
+                          : "👤"}
                       </div>
                       <div style={{ flex: 1 }}>
-                        <p style={{ fontSize: 13, fontWeight: 700 }}>{m.name}</p>
+                        <p style={{ fontSize: 13, fontWeight: 700 }}>
+                          {safeStr(m.name, "Member")}
+                        </p>
                         <p
                           style={{
                             fontSize: 10,
@@ -3145,8 +2743,12 @@ export default function ProfilePage({
                                 : "rgba(162,155,254,0.4)",
                           }}
                         >
-                          {m.role === "leader" ? "👑 Leader" : m.role === "elder" ? "⭐ Elder" : "Member"} •{" "}
-                          {m.contribution.toLocaleString()} diamonds
+                          {m.role === "leader"
+                            ? "👑 Leader"
+                            : m.role === "elder"
+                            ? "⭐ Elder"
+                            : "Member"}{" "}
+                          • {safeCount(m.contribution).toLocaleString()} diamonds
                         </p>
                       </div>
                     </div>
@@ -3162,82 +2764,13 @@ export default function ProfilePage({
                       setMyFamily(null);
                       showToast("Left family", "info");
                     } catch (e: any) {
-                      showToast(e.message, "error");
+                      showToast(e?.message || "Failed", "error");
                     }
                   }}
                 >
                   Leave Family
                 </button>
               )}
-            </div>
-          ) : showCreateFamily ? (
-            <div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12, justifyContent: "center" }}>
-                {getFamilyIcons().map((icon) => (
-                  <button
-                    key={icon}
-                    onClick={() => setNewFamilyIcon(icon)}
-                    style={{
-                      fontSize: 24,
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      border:
-                        newFamilyIcon === icon ? "2px solid #6C5CE7" : "1px solid rgba(255,255,255,0.08)",
-                      background: newFamilyIcon === icon ? "rgba(108,92,231,0.15)" : "rgba(255,255,255,0.03)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {icon}
-                  </button>
-                ))}
-              </div>
-              <input
-                className="input-field"
-                placeholder="Family Name"
-                value={newFamilyName}
-                onChange={(e) => setNewFamilyName(e.target.value)}
-                style={{ marginBottom: 8 }}
-              />
-              <textarea
-                className="input-field"
-                placeholder="Description (optional)"
-                value={newFamilyDesc}
-                onChange={(e) => setNewFamilyDesc(e.target.value)}
-                rows={2}
-                style={{ marginBottom: 12 }}
-              />
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn btn-ghost btn-full" onClick={() => setShowCreateFamily(false)}>
-                  Cancel
-                </button>
-                <button
-                  className="btn btn-primary btn-full"
-                  disabled={!newFamilyName.trim()}
-                  onClick={async () => {
-                    try {
-                      setFamilyLoading(true);
-                      await createFamily(
-                        user.uid,
-                        user.name,
-                        user.avatar,
-                        newFamilyName.trim(),
-                        newFamilyIcon,
-                        newFamilyDesc.trim()
-                      );
-                      const f = await getUserFamily(user.uid);
-                      setMyFamily(f);
-                      setShowCreateFamily(false);
-                      showToast("Family created!", "success");
-                    } catch (e: any) {
-                      showToast(e.message, "error");
-                    }
-                    setFamilyLoading(false);
-                  }}
-                >
-                  Create
-                </button>
-              </div>
             </div>
           ) : (
             <div>
@@ -3248,70 +2781,11 @@ export default function ProfilePage({
               >
                 ✨ Create Family
               </button>
-              <h5 style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, color: "rgba(255,255,255,0.6)" }}>
-                Top Families
-              </h5>
-              <div style={{ maxHeight: 300, overflowY: "auto" }}>
-                {allFamilies.slice(0, 20).map((f, i) => (
-                  <div
-                    key={f.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "10px 0",
-                      borderBottom: "1px solid rgba(255,255,255,0.04)",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 900,
-                        color: i < 3 ? "#FFD700" : "rgba(162,155,254,0.4)",
-                        width: 20,
-                      }}
-                    >
-                      #{i + 1}
-                    </span>
-                    <span style={{ fontSize: 22 }}>{f.icon}</span>
-                    <div style={{ flex: 1 }}>
-                      <p style={{ fontSize: 13, fontWeight: 700 }}>{f.name}</p>
-                      <p style={{ fontSize: 10, color: "rgba(162,155,254,0.4)" }}>
-                        Lv.{f.level} • {f.memberCount} members • {f.weeklyGifts.toLocaleString()} weekly
-                      </p>
-                    </div>
-                    {f.isRecruiting && (
-                      <button
-                        className="btn btn-primary btn-sm"
-                        style={{ fontSize: 10, padding: "4px 10px" }}
-                        onClick={async () => {
-                          try {
-                            await joinFamily(f.id, user.uid, user.name, user.avatar, user.level);
-                            const mf = await getUserFamily(user.uid);
-                            setMyFamily(mf);
-                            showToast(`Joined ${f.name}!`, "success");
-                          } catch (e: any) {
-                            showToast(e.message, "error");
-                          }
-                        }}
-                      >
-                        Join
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {allFamilies.length === 0 && (
-                  <p style={{ textAlign: "center", fontSize: 13, color: "rgba(162,155,254,0.4)", padding: 24 }}>
-                    No families yet. Be the first!
-                  </p>
-                )}
-              </div>
             </div>
           )}
         </BottomSheet>
       )}
 
-      {/* ===== LANGUAGE ===== */}
       {showLanguage && (
         <BottomSheet
           onClose={() => {
@@ -3319,15 +2793,18 @@ export default function ProfilePage({
             setShowLanguage(false);
           }}
         >
-          <h3 style={{ fontSize: 18, fontWeight: 900, textAlign: "center", marginBottom: 16 }}>🌍 Language</h3>
+          <h3 style={{ fontSize: 18, fontWeight: 900, textAlign: "center", marginBottom: 16 }}>
+            🌍 Language
+          </h3>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {LANGUAGE_OPTIONS.map((lang) => (
+            {LANGUAGE_OPTIONS.map(lang => (
               <button
                 key={lang.code}
                 onClick={() => {
                   setLanguage(lang.code);
                   setCurrentLang(lang.code);
-                  document.documentElement.dir = lang.code === "ar" || lang.code === "ur" ? "rtl" : "ltr";
+                  document.documentElement.dir =
+                    lang.code === "ar" || lang.code === "ur" ? "rtl" : "ltr";
                   showToast(`Language changed to ${lang.nativeName}`, "success");
                 }}
                 style={{
@@ -3337,8 +2814,13 @@ export default function ProfilePage({
                   padding: "14px 16px",
                   borderRadius: 14,
                   border:
-                    currentLang === lang.code ? "1.5px solid #6C5CE7" : "1px solid rgba(255,255,255,0.06)",
-                  background: currentLang === lang.code ? "rgba(108,92,231,0.12)" : "rgba(255,255,255,0.02)",
+                    currentLang === lang.code
+                      ? "1.5px solid #6C5CE7"
+                      : "1px solid rgba(255,255,255,0.06)",
+                  background:
+                    currentLang === lang.code
+                      ? "rgba(108,92,231,0.12)"
+                      : "rgba(255,255,255,0.02)",
                   cursor: "pointer",
                   fontFamily: "inherit",
                 }}
@@ -3349,21 +2831,27 @@ export default function ProfilePage({
                     style={{
                       fontSize: 14,
                       fontWeight: 700,
-                      color: currentLang === lang.code ? "#A29BFE" : "rgba(255,255,255,0.8)",
+                      color:
+                        currentLang === lang.code
+                          ? "#A29BFE"
+                          : "rgba(255,255,255,0.8)",
                     }}
                   >
                     {lang.nativeName}
                   </p>
-                  <p style={{ fontSize: 11, color: "rgba(162,155,254,0.4)" }}>{lang.name}</p>
+                  <p style={{ fontSize: 11, color: "rgba(162,155,254,0.4)" }}>
+                    {lang.name}
+                  </p>
                 </div>
-                {currentLang === lang.code && <span style={{ color: "#6C5CE7", fontSize: 18 }}>✓</span>}
+                {currentLang === lang.code && (
+                  <span style={{ color: "#6C5CE7", fontSize: 18 }}>✓</span>
+                )}
               </button>
             ))}
           </div>
         </BottomSheet>
       )}
 
-      {/* ===== REPORT QUEUE ===== */}
       {showReportQueue && isAdmin && (
         <BottomSheet
           onClose={() => {
@@ -3371,9 +2859,11 @@ export default function ProfilePage({
             setShowReportQueue(false);
           }}
         >
-          <h3 style={{ fontSize: 18, fontWeight: 900, textAlign: "center", marginBottom: 12 }}>📋 Report Queue</h3>
+          <h3 style={{ fontSize: 18, fontWeight: 900, textAlign: "center", marginBottom: 12 }}>
+            📋 Report Queue
+          </h3>
           <div style={{ display: "flex", gap: 6, marginBottom: 12, overflowX: "auto" }}>
-            {["pending", "action_taken", "dismissed"].map((s) => (
+            {["pending", "action_taken", "dismissed"].map(s => (
               <button
                 key={s}
                 onClick={() => {
@@ -3388,16 +2878,24 @@ export default function ProfilePage({
                   border: "none",
                   cursor: "pointer",
                   whiteSpace: "nowrap",
-                  background: reportQueueFilter === s ? "rgba(108,92,231,0.2)" : "rgba(255,255,255,0.04)",
-                  color: reportQueueFilter === s ? "#A29BFE" : "rgba(162,155,254,0.5)",
+                  background:
+                    reportQueueFilter === s
+                      ? "rgba(108,92,231,0.2)"
+                      : "rgba(255,255,255,0.04)",
+                  color:
+                    reportQueueFilter === s ? "#A29BFE" : "rgba(162,155,254,0.5)",
                 }}
               >
-                {s === "pending" ? "⏳ Pending" : s === "action_taken" ? "✅ Actioned" : "❌ Dismissed"}
+                {s === "pending"
+                  ? "⏳ Pending"
+                  : s === "action_taken"
+                  ? "✅ Actioned"
+                  : "❌ Dismissed"}
               </button>
             ))}
           </div>
           <div style={{ maxHeight: 400, overflowY: "auto" }}>
-            {reportQueue.map((r) => (
+            {reportQueue.map(r => (
               <div
                 key={r.id}
                 style={{
@@ -3410,49 +2908,19 @@ export default function ProfilePage({
               >
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "rgba(255,100,130,0.8)" }}>
-                    vs {r.reportedName}
+                    vs {safeStr(r.reportedName, "User")}
                   </span>
                   <span style={{ fontSize: 10, color: "rgba(162,155,254,0.3)" }}>
                     {new Date(r.timestamp).toLocaleDateString()}
                   </span>
                 </div>
                 <p style={{ fontSize: 12, color: "rgba(162,155,254,0.6)", marginBottom: 4 }}>
-                  <strong>By:</strong> {r.reporterName} • <strong>Category:</strong> {r.category}
+                  <strong>By:</strong> {safeStr(r.reporterName, "User")} •{" "}
+                  <strong>Category:</strong> {safeStr(r.category, "General")}
                 </p>
                 <p style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginBottom: 8 }}>
-                  {r.reason} — {r.details || "No details"}
+                  {safeStr(r.reason)} — {safeStr(r.details, "No details")}
                 </p>
-                {r.status === "pending" && (
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button
-                      className="btn btn-danger btn-sm"
-                      style={{ flex: 1, fontSize: 10 }}
-                      onClick={async () => {
-                        await reviewReport(r.id, user.uid, "action_taken", "Reviewed by admin", "warned");
-                        getReportQueue(reportQueueFilter).then(setReportQueue).catch(() => {});
-                        showToast("Action taken", "success");
-                      }}
-                    >
-                      ⚡ Action
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      style={{ flex: 1, fontSize: 10 }}
-                      onClick={async () => {
-                        await reviewReport(r.id, user.uid, "dismissed", "Dismissed by admin");
-                        getReportQueue(reportQueueFilter).then(setReportQueue).catch(() => {});
-                        showToast("Report dismissed", "info");
-                      }}
-                    >
-                      ✖ Dismiss
-                    </button>
-                  </div>
-                )}
-                {r.status !== "pending" && r.reviewNote && (
-                  <p style={{ fontSize: 10, color: "rgba(0,255,200,0.5)", fontStyle: "italic" }}>
-                    📝 {r.reviewNote}
-                  </p>
-                )}
               </div>
             ))}
             {reportQueue.length === 0 && (
@@ -3468,21 +2936,27 @@ export default function ProfilePage({
         <TasksPanel
           user={user}
           onTaskAction={onTaskAction}
-          onClose={() => { closeSubPage(); setShowTasksPanel(false); }}
-          onUpdate={(updated) => onUpdate(updated as typeof user)}
+          onClose={() => {
+            closeSubPage();
+            setShowTasksPanel(false);
+          }}
+          onUpdate={updated => onUpdate(updated as typeof user)}
         />
       )}
 
       {showApply && (
         <HostAgencyApply
           uid={user.uid}
-          userId={user.userId}
-          name={user.name}
-          avatar={user.avatar}
-          totalEarnings={user.totalEarnings || 0}
-          agencyId={user.agencyId}
-          agencyRole={user.agencyRole}
-          onClose={() => { closeSubPage(); setShowApply(false); }}
+          userId={safeStr((user as any).userId || user.uid)}
+          name={userName}
+          avatar={userAvatarStr}
+          totalEarnings={safeCount((user as any).totalEarnings)}
+          agencyId={(user as any).agencyId}
+          agencyRole={(user as any).agencyRole}
+          onClose={() => {
+            closeSubPage();
+            setShowApply(false);
+          }}
         />
       )}
     </div>
