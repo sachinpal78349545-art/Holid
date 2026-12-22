@@ -26,7 +26,6 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
     <style>
-      /* Browser ke default scrolling aur bounce ko lock karne ke liye */
       html, body {
         margin: 0;
         padding: 0;
@@ -36,7 +35,7 @@
         position: fixed;
         overscroll-behavior: none;
         -webkit-overflow-scrolling: touch;
-        background-color: #080412;
+        background-color: #F2EAFF;
       }
       #root {
         height: 100%;
@@ -52,7 +51,7 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background: url('/login-bg.png') center/cover no-repeat, #f2eaff;
+        background: url('/login-bg.jpg') center/cover no-repeat, #f2eaff;
         transition: opacity 0.45s ease, visibility 0.45s ease;
       }
       #nimo-splash.hide {
@@ -119,7 +118,6 @@
     <script type="module" src="/src/main.tsx"></script>
 
     <script>
-      // React लोड होते ही Splash Screen हटा दें
       (function () {
         function hideSplash() {
           var el = document.getElementById('nimo-splash');
@@ -142,7 +140,6 @@
           obs.observe(root, { childList: true });
         }
 
-        // Fallback: अगर React किसी कारण से धीमा हो तो 4 सेकंड बाद हर हाल में हटाएँ
         setTimeout(hideSplash, 4000);
       })();
     </script>
