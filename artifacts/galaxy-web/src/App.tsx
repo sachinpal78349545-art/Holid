@@ -50,11 +50,11 @@ type NavPage =
   | "admin-recharge";
 
 const NAV = [
-  { id: "home", img: "/Home.icon.jpg", label: "Home" },
-  { id: "explore", img: "/Explore.icon.jpg", label: "Explore" },
+  { id: "home", img: "/Home.icon.png", label: "Home" },
+  { id: "explore", img: "/Explore.icon.png", label: "Explore" },
   { id: "rooms", img: "", label: "" },
-  { id: "chats", img: "/Chat.icon.jpg", label: "Chat" },
-  { id: "mine", img: "/Mine.icon.jpg", label: "Mine" },
+  { id: "chats", img: "/Chat.icon.png", label: "Chat" },
+  { id: "mine", img: "/Mine.icon.png", label: "Mine" },
 ] as const;
 
 function AppInner() {
