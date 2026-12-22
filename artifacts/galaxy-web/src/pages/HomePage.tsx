@@ -1,42 +1,53 @@
-// src/pages/HomePage.tsx – Nimo Chat Home (light UI + real data)
+// src/pages/HomePage.tsx – Nimo Chat Home (Only Rooms + Frame on Top + Safe Data)
 import { useState, useEffect } from "react";
 import { ref, onValue, off, query, limitToLast } from "firebase/database";
 import { db } from "../lib/firebase";
 import { UserProfile } from "../lib/userService";
 import { Room, subscribeRoom } from "../lib/roomService";
-import FriendSection from "../components/home/FriendSection";
 import TasksPanel from "../components/TasksPanel";
 import RankingBoardPage from "../components/home/RankingBoardPage";
-
-interface OnlineUser {
-  uid: string;
-  name: string;
-  avatar: string;
-  level?: number;
-}
 
 interface Props {
   user: UserProfile;
   onJoinRoom: (room: Room) => void;
   onCreateRoom?: () => void;
-  onViewProfile: (profile: UserProfile) => void;
+  onViewProfile?: (profile: UserProfile) => void;
   onOpenSubPage?: (pageId: string) => void;
   onCloseSubPage?: () => void;
   onUpdateUser?: (u: UserProfile) => void;
   onTaskAction?: (taskId: string) => void;
 }
 
+// 🛡️ React Error #31 से बचाव: सिर्फ string/number render करें
+function safeStr(v: any, fallback = ""): string {
+  if (typeof v === "string" && v.trim() !== "") return v;
+  if (typeof v === "number" && !Number.isNaN(v)) return String(v);
+  return fallback;
+}
+
+function safeNum(v: any, fallback = 1): number {
+  if (typeof v === "number" && !Number.isNaN(v)) return v;
+  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) {
+    return Number(v);
+  }
+  return fallback;
+}
+
+function isImageUrl(v: any): v is string {
+  return (
+    typeof v === "string" &&
+    (v.startsWith("http") || v.startsWith("/") || v.startsWith("data:"))
+  );
+}
+
 export default function HomePage({
   user,
   onJoinRoom,
-  onCreateRoom,
-  onViewProfile,
   onOpenSubPage,
   onCloseSubPage,
   onUpdateUser,
   onTaskAction,
 }: Props) {
-  const [allUsers, setAllUsers] = useState<OnlineUser[]>([]);
   const [myRoom, setMyRoom] = useState<Room | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [showTasks, setShowTasks] = useState(false);
@@ -45,7 +56,7 @@ export default function HomePage({
   const [activeCat, setActiveCat] = useState("popular");
   const [topTab, setTopTab] = useState<"popular" | "mine">("popular");
 
-  // My room subscribe
+  // मेरा रूम
   useEffect(() => {
     if (user.hasRoom && user.myRoomId) {
       const unsub = subscribeRoom(user.myRoomId, r => setMyRoom(r));
@@ -55,33 +66,7 @@ export default function HomePage({
     return undefined;
   }, [user.hasRoom, user.myRoomId]);
 
-  // Online users
-  useEffect(() => {
-    const usersRef = query(ref(db, "users"), limitToLast(50));
-    onValue(usersRef, snap => {
-      if (!snap.exists()) {
-        setAllUsers([]);
-        return;
-      }
-      const val = snap.val();
-      const users: OnlineUser[] = [];
-      Object.keys(val).forEach(uid => {
-        const u = val[uid];
-        if (u.name && uid !== user.uid) {
-          users.push({
-            uid,
-            name: u.name || "User",
-            avatar: u.avatar || "👤",
-            level: u.level || 1,
-          });
-        }
-      });
-      setAllUsers(users.sort(() => Math.random() - 0.5).slice(0, 10));
-    });
-    return () => off(usersRef);
-  }, [user.uid]);
-
-  // All rooms list
+  // सभी रूम
   useEffect(() => {
     const roomsRef = query(ref(db, "rooms"), limitToLast(50));
     onValue(roomsRef, snap => {
@@ -99,7 +84,7 @@ export default function HomePage({
     return () => off(roomsRef);
   }, []);
 
-  // Auto banner slide
+  // बैनर ऑटो स्लाइड
   useEffect(() => {
     const t = setInterval(() => setBannerIdx(i => (i + 1) % 3), 3500);
     return () => clearInterval(t);
@@ -107,17 +92,21 @@ export default function HomePage({
 
   const bannerImages = ["/banner1.png", "/banner2.png", "/banner3.png"];
 
-  // Combine rooms (myRoom + all), unique
+  // मेरा रूम + सभी रूम (डुप्लीकेट हटाकर)
   const roomMap = new Map<string, Room>();
   if (myRoom) roomMap.set(myRoom.id, myRoom);
   rooms.forEach(r => {
     if (!roomMap.has(r.id)) roomMap.set(r.id, r);
   });
-  const allRooms = Array.from(roomMap.values());
+  let allRooms = Array.from(roomMap.values());
+
+  if (topTab === "mine") {
+    allRooms = allRooms.filter(r => r.hostId === user.uid);
+  }
 
   const filteredRooms = allRooms.filter(r => {
     if (activeCat === "popular") return true;
-    const cat = (r.category || "").toLowerCase();
+    const cat = safeStr((r as any).category, "").toLowerCase();
     if (activeCat === "game") return cat.includes("game");
     if (activeCat === "video")
       return cat.includes("music") || cat.includes("video");
@@ -138,11 +127,37 @@ export default function HomePage({
     >
       <style>{`
         .nimo-room-frame {
-          background: url('/Roomframe.jpg') center/100% 100% no-repeat;
-          box-shadow: 0 10px 24px rgba(120, 70, 20, 0.25);
-          padding: 12px;
           position: relative;
           aspect-ratio: 1 / 1.05;
+          border-radius: 18px;
+          overflow: hidden;
+          box-shadow: 0 10px 24px rgba(120, 70, 20, 0.25);
+          background: #1e103a;
+        }
+        .nimo-room-cover {
+          position: absolute;
+          inset: 9px;
+          border-radius: 12px;
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: linear-gradient(180deg, #8b5cf6 0%, #d946ef 55%, #ec4899 100%);
+          z-index: 1;
+        }
+        .nimo-room-cover img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+        .nimo-room-frame-overlay {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: fill;
+          pointer-events: none;
+          z-index: 5;
         }
         .nimo-scroll-x::-webkit-scrollbar { display: none; }
       `}</style>
@@ -222,13 +237,13 @@ export default function HomePage({
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <button
             onClick={() => onOpenSubPage?.("notifications")}
-            style={{ background: "none", border: "none", cursor: "pointer", color: "#1f2937" }}
+            style={{ background: "none", border: "none", cursor: "pointer", color: "#1f2937", fontSize: 20 }}
           >
             🔔
           </button>
           <button
             onClick={() => onOpenSubPage?.("search")}
-            style={{ background: "none", border: "none", cursor: "pointer", color: "#1f2937" }}
+            style={{ background: "none", border: "none", cursor: "pointer", color: "#1f2937", fontSize: 20 }}
           >
             🔍
           </button>
@@ -297,7 +312,7 @@ export default function HomePage({
                 textShadow: "0 2px 8px rgba(0,0,0,0.7)",
               }}
             >
-              Welcome {user.name || "User"}!
+              Welcome {safeStr(user.name, "User")}!
             </div>
             <div
               style={{
@@ -339,7 +354,6 @@ export default function HomePage({
           padding: "12px 14px 0",
         }}
       >
-        {/* Ranking */}
         <button
           onClick={() => setShowRanking(true)}
           style={{
@@ -363,7 +377,6 @@ export default function HomePage({
           <span style={{ fontSize: 40, lineHeight: 1 }}>🏆</span>
         </button>
 
-        {/* Family */}
         <button
           onClick={() => onOpenSubPage?.("family")}
           style={{
@@ -387,7 +400,6 @@ export default function HomePage({
           <span style={{ fontSize: 38, lineHeight: 1 }}>👑</span>
         </button>
 
-        {/* CP / Friend */}
         <button
           onClick={() => onOpenSubPage?.("cp")}
           style={{
@@ -459,7 +471,7 @@ export default function HomePage({
         })}
       </div>
 
-      {/* ================= ROOM CARDS GRID ================= */}
+      {/* ================= ROOM CARDS GRID (Only Rooms, No Create Card) ================= */}
       <div
         style={{
           display: "grid",
@@ -468,44 +480,15 @@ export default function HomePage({
           padding: "14px 14px 20px",
         }}
       >
-        {/* Create Room card */}
-        {onCreateRoom && (
-          <div
-            onClick={onCreateRoom}
-            style={{
-              cursor: "pointer",
-              borderRadius: 18,
-              padding: 4,
-              background: "linear-gradient(135deg, #f59e0b, #fbbf24, #f59e0b)",
-              boxShadow: "0 8px 20px rgba(180,83,9,0.25)",
-            }}
-          >
-            <div
-              style={{
-                height: 150,
-                borderRadius: 14,
-                background: "linear-gradient(180deg, #7c3aed 0%, #ec4899 100%)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#fff",
-              }}
-            >
-              <span style={{ fontSize: 36, fontWeight: 900 }}>＋</span>
-              <span style={{ fontSize: 13, fontWeight: 800, marginTop: 6 }}>
-                Create Room
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Real room cards */}
         {filteredRooms.map(room => {
-          const hasImg =
-            room.roomAvatar &&
-            (room.roomAvatar.startsWith("http") ||
-              room.roomAvatar.startsWith("/"));
+          const hasImg = isImageUrl((room as any).roomAvatar);
+          const coverImg = hasImg ? ((room as any).roomAvatar as string) : "";
+          const coverEmoji = safeStr((room as any).coverEmoji, "🎵");
+          const roomName = safeStr(room.name, "Room");
+          const roomLevel = safeNum((room as any).roomLevel, 1);
+          const listeners = safeNum((room as any).listeners, 1);
+          const isLocked = !!(room as any).password;
+
           return (
             <div
               key={room.id}
@@ -513,77 +496,81 @@ export default function HomePage({
               style={{ cursor: "pointer" }}
             >
               <div className="nimo-room-frame">
-                <div
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    borderRadius: 12,
-                    background:
-                      "linear-gradient(180deg, #8b5cf6 0%, #d946ef 55%, #ec4899 100%)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    position: "relative",
-                    overflow: "hidden",
-                  }}
-                >
+                {/* Cover Image / Emoji */}
+                <div className="nimo-room-cover">
                   {hasImg ? (
                     <img
-                      src={room.roomAvatar}
-                      alt={room.name}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      src={coverImg}
+                      alt={roomName}
+                      onError={e => {
+                        (e.target as HTMLImageElement).style.display = "none";
+                      }}
                     />
                   ) : (
                     <span style={{ fontSize: 64, opacity: 0.55 }}>
-                      {room.coverEmoji || "🎵"}
+                      {coverEmoji}
                     </span>
                   )}
+                </div>
 
-                  {/* Level badge */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: 6,
-                      right: 6,
-                      width: 28,
-                      height: 28,
-                      borderRadius: "50%",
-                      background: "linear-gradient(135deg,#7c3aed,#a855f7)",
-                      border: "2px solid #fde047",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: 12,
-                      fontWeight: 900,
-                      color: "#fff",
-                      boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
-                    }}
-                  >
-                    {room.roomLevel || 1}
-                  </div>
+                {/* Frame Overlay (Roomframe.jpg / RoomLock.jpg) सबसे ऊपर */}
+                <img
+                  className="nimo-room-frame-overlay"
+                  src={isLocked ? "/RoomLock.jpg" : "/Roomframe.jpg"}
+                  alt=""
+                  draggable={false}
+                  onError={e => {
+                    (e.target as HTMLImageElement).style.display = "none";
+                  }}
+                />
 
-                  {/* Listeners */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      bottom: 6,
-                      left: 6,
-                      background: "rgba(0,0,0,0.55)",
-                      backdropFilter: "blur(4px)",
-                      borderRadius: 999,
-                      padding: "3px 8px",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 4,
-                      fontSize: 11,
-                      fontWeight: 800,
-                      color: "#fff",
-                    }}
-                  >
-                    🤍 {room.listeners || 1}
-                  </div>
+                {/* Level badge */}
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 14,
+                    right: 14,
+                    width: 28,
+                    height: 28,
+                    borderRadius: "50%",
+                    background: "linear-gradient(135deg,#7c3aed,#a855f7)",
+                    border: "2px solid #fde047",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 12,
+                    fontWeight: 900,
+                    color: "#fff",
+                    boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
+                    zIndex: 6,
+                  }}
+                >
+                  {roomLevel}
+                </div>
+
+                {/* Listeners */}
+                <div
+                  style={{
+                    position: "absolute",
+                    bottom: 14,
+                    left: 14,
+                    background: "rgba(0,0,0,0.55)",
+                    backdropFilter: "blur(4px)",
+                    borderRadius: 999,
+                    padding: "3px 8px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: 11,
+                    fontWeight: 800,
+                    color: "#fff",
+                    zIndex: 6,
+                  }}
+                >
+                  🤍 {listeners}
                 </div>
               </div>
+
               <div
                 style={{
                   marginTop: 8,
@@ -596,101 +583,30 @@ export default function HomePage({
                   textOverflow: "ellipsis",
                 }}
               >
-                {room.name}
+                {roomName}
               </div>
             </div>
           );
         })}
 
-        {/* अगर कोई रूम नहीं, तो sample card (screenshot जैसा) दिखाएँ */}
+        {/* अगर कोई रूम नहीं है */}
         {filteredRooms.length === 0 && (
-          <div style={{ cursor: "pointer" }}>
-            <div className="nimo-room-frame">
-              <div
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  borderRadius: 12,
-                  background:
-                    "linear-gradient(180deg, #8b5cf6 0%, #d946ef 55%, #ec4899 100%)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  position: "relative",
-                  overflow: "hidden",
-                }}
-              >
-                <span style={{ fontSize: 68, opacity: 0.45 }}>🎵</span>
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 6,
-                    right: 6,
-                    width: 28,
-                    height: 28,
-                    borderRadius: "50%",
-                    background: "linear-gradient(135deg,#7c3aed,#a855f7)",
-                    border: "2px solid #fde047",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 12,
-                    fontWeight: 900,
-                    color: "#fff",
-                  }}
-                >
-                  1
-                </div>
-                <div
-                  style={{
-                    position: "absolute",
-                    bottom: 6,
-                    left: 6,
-                    background: "rgba(0,0,0,0.55)",
-                    borderRadius: 999,
-                    padding: "3px 8px",
-                    fontSize: 11,
-                    fontWeight: 800,
-                    color: "#fff",
-                  }}
-                >
-                  🤍 1
-                </div>
-              </div>
-            </div>
-            <div
-              style={{
-                marginTop: 8,
-                fontSize: 14,
-                fontWeight: 800,
-                color: "#1f2937",
-                paddingLeft: 2,
-              }}
-            >
-              Art Tester's Room
-            </div>
+          <div
+            style={{
+              gridColumn: "1 / -1",
+              textAlign: "center",
+              padding: "40px 16px",
+              color: "#6b7280",
+              fontSize: 14,
+              fontWeight: 600,
+            }}
+          >
+            {topTab === "mine"
+              ? "आपका कोई रूम नहीं है।"
+              : "अभी कोई रूम लाइव नहीं है।"}
           </div>
         )}
       </div>
-
-      {/* ================= FRIENDS / ONLINE USERS ================= */}
-      {allUsers.length > 0 && (
-        <div style={{ padding: "0 14px 20px" }}>
-          <h2 style={{ fontSize: 15, fontWeight: 900, margin: "0 0 8px" }}>
-            Online Friends
-          </h2>
-          <FriendSection
-            users={allUsers}
-            onUserClick={onlineUser => {
-              import("../lib/userService").then(({ getUser }) => {
-                getUser(onlineUser.uid).then(profile => {
-                  if (profile) onViewProfile(profile);
-                });
-              });
-            }}
-          />
-        </div>
-      )}
 
       {/* ================= TASKS PANEL ================= */}
       {showTasks && (
@@ -719,5 +635,4 @@ export default function HomePage({
       )}
     </div>
   );
-}
 }
