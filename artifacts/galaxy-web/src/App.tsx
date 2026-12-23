@@ -57,6 +57,20 @@ const NAV = [
   { id: "mine", img: "/Mine.icon.png", label: "Mine" },
 ] as const;
 
+// ✅ Fallback profile — जब DB slow हो तो app आगे बढ़े
+function makeFallbackProfile(u: FBUser): UserProfile {
+  return {
+    uid: u.uid,
+    name: u.displayName || "User",
+    avatar: u.photoURL || "👤",
+    email: u.email || "",
+    level: 1,
+    xp: 0,
+    coins: 0,
+    profileCompleted: true,
+  } as unknown as UserProfile;
+}
+
 function AppInner() {
   const [fbUser, setFbUser] = useState<FBUser | null | undefined>(undefined);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -74,34 +88,27 @@ function AppInner() {
   const [subPage, setSubPage] = useState<string | null>(null);
   const [viewedProfile, setViewedProfile] = useState<UserProfile | null>(null);
 
+  // 🆕 Loading debug states
+  const [loadingStage, setLoadingStage] = useState("Checking account...");
+  const [showStuckHelp, setShowStuckHelp] = useState(false);
+
   const presenceCleanup = useRef<(() => void) | null>(null);
   const userSubCleanup = useRef<(() => void) | null>(null);
   const notifSubCleanup = useRef<(() => void) | null>(null);
   const alertSubCleanup = useRef<(() => void) | null>(null);
   const maintSubCleanup = useRef<(() => void) | null>(null);
-  const authResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isInitialized = useRef(false);
   const pageHistoryRef = useRef<NavPage[]>(["home"]);
   const [isOnline, setIsOnline] = useState(true);
   const [isPipMode, setIsPipMode] = useState(false);
   const { showToast } = useToast();
 
+  // Redirect result consume
   useEffect(() => {
-    getRedirectResult(auth)
-      .then(result => {
-        if (result?.user) {
-          const u = result.user;
-          initUser(
-            u.uid,
-            u.displayName || "Space Traveler",
-            u.email || "",
-            u.photoURL || "\u{1F30C}"
-          ).then(p => setProfile(p));
-        }
-      })
-      .catch(console.error);
+    getRedirectResult(auth).catch(console.error);
   }, []);
 
+  // Connection status
   useEffect(() => {
     let offValue: (() => void) | null = null;
     Promise.all([import("firebase/database"), import("./lib/firebase")]).then(
@@ -115,6 +122,7 @@ function AppInner() {
     };
   }, []);
 
+  // Browser back
   useEffect(() => {
     window.history.pushState({ page: "home" }, "");
     const handlePop = () => {
@@ -133,97 +141,143 @@ function AppInner() {
     return () => window.removeEventListener("popstate", handlePop);
   }, []);
 
+  // ==================== MAIN AUTH FLOW (NEVER HANGS) ====================
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async u => {
+    console.log("[AUTH] useEffect mounted, setting up onAuthStateChanged");
+
+    const unsub = onAuthStateChanged(auth, u => {
+      console.log("[AUTH] state changed. User:", u ? u.uid : "null");
+
       if (u) {
-        if (authResetTimer.current) {
-          clearTimeout(authResetTimer.current);
-          authResetTimer.current = null;
-        }
+        setFbUser(u);
+        setLoadingStage("Loading your profile...");
+
+        const helpTimer = setTimeout(() => {
+          console.warn("[AUTH] 12s passed — initUser likely hanging. Showing help.");
+          setShowStuckHelp(true);
+        }, 12000);
+
         if (isInitialized.current) {
-          setFbUser(u);
+          console.log("[AUTH] Already initialized — skip initUser");
+          setAuthLoading(false);
+          clearTimeout(helpTimer);
           return;
         }
         isInitialized.current = true;
-        try {
-          const p = await initUser(
-            u.uid,
-            u.displayName || "Space Traveler",
-            u.email || "",
-            u.photoURL || "\u{1F30C}"
-          );
-          setProfile(p);
-          setFbUser(u);
-          setAuthLoading(false);
 
-          userSubCleanup.current?.();
-          userSubCleanup.current = subscribeUser(u.uid, up => {
-            if (up) setProfile(up);
-          });
-          presenceCleanup.current = setupOnlinePresence(u.uid);
-          notifSubCleanup.current = subscribeNotifications(u.uid, setNotifications);
-          alertSubCleanup.current?.();
-          alertSubCleanup.current = subscribeGlobalAlerts(setGlobalAlerts);
-          maintSubCleanup.current?.();
-          maintSubCleanup.current = subscribeMaintenanceMode(setMaintenance);
-
-          const reward = await claimDailyReward(u.uid, p);
-          if (reward) {
-            showToast(
-              `Daily reward: +${reward.coins} coins! (Day ${reward.streak} streak)`,
-              "success",
-              "\u{1F381}"
-            );
+        // 1. Subscriptions first
+        userSubCleanup.current?.();
+        userSubCleanup.current = subscribeUser(u.uid, up => {
+          console.log("[AUTH] subscribeUser fired:", !!up);
+          if (up) {
+            setProfile(up);
+            setAuthLoading(false);
+            setLoadingStage("Ready!");
+            clearTimeout(helpTimer);
           }
+        });
+        presenceCleanup.current = setupOnlinePresence(u.uid);
+        notifSubCleanup.current = subscribeNotifications(u.uid, setNotifications);
+        alertSubCleanup.current?.();
+        alertSubCleanup.current = subscribeGlobalAlerts(setGlobalAlerts);
+        maintSubCleanup.current?.();
+        maintSubCleanup.current = subscribeMaintenanceMode(setMaintenance);
 
-          try {
-            if (checkSuperAdmin(p)) {
-              const { wipeDummyRooms } = await import("./lib/roomService");
-              wipeDummyRooms().catch(console.error);
-            }
-          } catch {}
+        // 2. Safety timeout — 8s
+        const safetyTimeout = setTimeout(() => {
+          console.warn("[AUTH] initUser TIMEOUT — using fallback profile");
+          setProfile(prev => prev || makeFallbackProfile(u));
+          setAuthLoading(false);
+          setLoadingStage("Connected (offline)");
+          showToast("Connection slow — using offline profile", "info");
+        }, 8000);
 
-          try {
-            const autoRoom = await getAutoEntryRoom();
-            if (autoRoom && !activeRoom) {
-              const { ref, get } = await import("firebase/database");
-              const { db } = await import("./lib/firebase");
-              const roomSnap = await get(ref(db, `rooms/${autoRoom}`));
-              if (roomSnap.exists()) {
-                const room = { ...roomSnap.val(), id: autoRoom } as Room;
-                setActiveRoom(room);
-                changePage("rooms");
+        // 3. initUser call
+        console.log("[AUTH] Calling initUser for", u.uid);
+        initUser(
+          u.uid,
+          u.displayName || "Space Traveler",
+          u.email || "",
+          u.photoURL || "\u{1F30C}"
+        )
+          .then(p => {
+            console.log("[AUTH] ✅ initUser resolved:", p?.name);
+            clearTimeout(safetyTimeout);
+            clearTimeout(helpTimer);
+            setProfile(p);
+            setAuthLoading(false);
+            setLoadingStage("Ready!");
+
+            // Non-blocking extras
+            claimDailyReward(u.uid, p)
+              .then(reward => {
+                if (reward) {
+                  showToast(
+                    `Daily reward: +${reward.coins} coins! (Day ${reward.streak} streak)`,
+                    "success",
+                    "\u{1F381}"
+                  );
+                }
+              })
+              .catch(() => {});
+
+            try {
+              if (checkSuperAdmin(p)) {
+                import("./lib/roomService")
+                  .then(({ wipeDummyRooms }) => wipeDummyRooms().catch(console.error))
+                  .catch(() => {});
               }
-            }
-          } catch {}
-        } catch (err) {
-          console.error("Init error:", err);
-          showToast("Connection error. Some features may be limited.", "error");
-          setAuthLoading(false);
-          isInitialized.current = false;
-        }
+            } catch {}
+
+            getAutoEntryRoom()
+              .then(async autoRoom => {
+                if (autoRoom) {
+                  try {
+                    const { ref, get } = await import("firebase/database");
+                    const { db } = await import("./lib/firebase");
+                    const roomSnap = await get(ref(db, `rooms/${autoRoom}`));
+                    if (roomSnap.exists()) {
+                      const room = { ...roomSnap.val(), id: autoRoom } as Room;
+                      setActiveRoom(room);
+                      changePage("rooms");
+                    }
+                  } catch {}
+                }
+              })
+              .catch(() => {});
+          })
+          .catch(err => {
+            console.error("[AUTH] ❌ initUser rejected:", err);
+            clearTimeout(safetyTimeout);
+            clearTimeout(helpTimer);
+            setProfile(prev => prev || makeFallbackProfile(u));
+            setAuthLoading(false);
+            setLoadingStage("Connected (offline)");
+            showToast("Connection error — using offline profile", "info");
+          });
       } else {
-        authResetTimer.current = setTimeout(() => {
-          isInitialized.current = false;
-          setAuthLoading(false);
-          setFbUser(null);
-          setProfile(null);
-          userSubCleanup.current?.();
-          userSubCleanup.current = null;
-          presenceCleanup.current?.();
-          notifSubCleanup.current?.();
-          notifSubCleanup.current = null;
-          alertSubCleanup.current?.();
-          alertSubCleanup.current = null;
-          maintSubCleanup.current?.();
-          maintSubCleanup.current = null;
-        }, 5000);
+        console.log("[AUTH] User is null — showing login page");
+        isInitialized.current = false;
+        setFbUser(null);
+        setProfile(null);
         setAuthLoading(false);
+        setLoadingStage("Checking account...");
+        setShowStuckHelp(false);
+
+        userSubCleanup.current?.();
+        userSubCleanup.current = null;
+        presenceCleanup.current?.();
+        notifSubCleanup.current?.();
+        notifSubCleanup.current = null;
+        alertSubCleanup.current?.();
+        alertSubCleanup.current = null;
+        maintSubCleanup.current?.();
+        maintSubCleanup.current = null;
       }
     });
+
     return () => {
       unsub();
-      if (authResetTimer.current) clearTimeout(authResetTimer.current);
       userSubCleanup.current?.();
       presenceCleanup.current?.();
       notifSubCleanup.current?.();
@@ -287,6 +341,7 @@ function AppInner() {
     }
   };
 
+  // ==================== LOADING SCREEN ====================
   if (authLoading) {
     return (
       <div
@@ -301,10 +356,12 @@ function AppInner() {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            gap: 18,
+            gap: 16,
             color: "#5b21b6",
             justifyContent: "center",
             minHeight: "100vh",
+            padding: "0 24px",
+            textAlign: "center",
           }}
         >
           <img
@@ -329,12 +386,93 @@ function AppInner() {
               animation: "spin 0.8s linear infinite",
             }}
           />
-          <p style={{ fontSize: 13, fontWeight: 700 }}>Loading Nimo Chat...</p>
+          <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>Loading Nimo Chat...</p>
+          <p style={{ fontSize: 11, fontWeight: 600, color: "#7c3aed", opacity: 0.8, margin: 0 }}>
+            {loadingStage}
+          </p>
+
+          {showStuckHelp && (
+            <div
+              style={{
+                marginTop: 16,
+                background: "rgba(255,255,255,0.9)",
+                border: "1px solid rgba(124,58,237,0.3)",
+                borderRadius: 16,
+                padding: 16,
+                maxWidth: 320,
+              }}
+            >
+              <p style={{ fontSize: 12, color: "#4c1d95", fontWeight: 700, margin: "0 0 10px 0" }}>
+                ⚠️ Loading is taking longer than usual.
+              </p>
+              <p style={{ fontSize: 11, color: "#6d28d9", margin: "0 0 12px 0" }}>
+                Connection is slow or offline. You can continue in offline mode.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexDirection: "column" }}>
+                <button
+                  onClick={() => {
+                    if (fbUser) {
+                      setProfile(makeFallbackProfile(fbUser));
+                      setAuthLoading(false);
+                      showToast("Continuing in offline mode", "info");
+                    }
+                  }}
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: 12,
+                    border: "none",
+                    background: "linear-gradient(135deg, #7c3aed, #db2777)",
+                    color: "#fff",
+                    fontWeight: 800,
+                    fontSize: 13,
+                    cursor: "pointer",
+                  }}
+                >
+                  Continue in Offline Mode
+                </button>
+                <button
+                  onClick={() => window.location.reload()}
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(124,58,237,0.3)",
+                    background: "rgba(255,255,255,0.6)",
+                    color: "#5b21b6",
+                    fontWeight: 700,
+                    fontSize: 13,
+                    cursor: "pointer",
+                  }}
+                >
+                  Reload Page
+                </button>
+                <button
+                  onClick={async () => {
+                    await signOut(auth);
+                    isInitialized.current = false;
+                    window.location.reload();
+                  }}
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(239,68,68,0.3)",
+                    background: "rgba(239,68,68,0.08)",
+                    color: "#dc2626",
+                    fontWeight: 700,
+                    fontSize: 13,
+                    cursor: "pointer",
+                  }}
+                >
+                  Sign Out & Retry
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
+  // ==================== AUTH PAGE ====================
   if (!fbUser || !profile) {
     return (
       <div
@@ -351,6 +489,7 @@ function AppInner() {
     );
   }
 
+  // ==================== BANNED ====================
   if (isUserBanned(profile)) {
     const banRemaining = getBanTimeRemaining(profile);
     return (
@@ -422,11 +561,15 @@ function AppInner() {
     );
   }
 
+  // ==================== MAINTENANCE ====================
   if (maintenance?.enabled && !checkSuperAdmin(profile)) {
     return (
       <div className="app-wrapper">
         <div className="stars" />
-        <div className="app-container" style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}>
+        <div
+          className="app-container"
+          style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}
+        >
           <div style={{ textAlign: "center", padding: 32 }}>
             <div style={{ fontSize: 56, marginBottom: 16 }}>🛠️</div>
             <h2 style={{ fontSize: 22, fontWeight: 900, color: "#bf00ff", marginBottom: 8 }}>
@@ -441,6 +584,7 @@ function AppInner() {
     );
   }
 
+  // ==================== USER SETUP ====================
   if (profile.profileCompleted === false) {
     return (
       <div className="app-wrapper">
@@ -453,6 +597,7 @@ function AppInner() {
     );
   }
 
+  // ==================== EDIT PROFILE ====================
   if (showEdit) {
     return (
       <div className="app-wrapper">
@@ -470,6 +615,7 @@ function AppInner() {
     changePage("rooms");
   };
 
+  // ==================== ACTIVE VOICE ROOM ====================
   if (activeRoom && !isPipMode) {
     return (
       <div className="app-wrapper">
@@ -578,7 +724,6 @@ function AppInner() {
           </div>
         )}
 
-        {/* Top tools only on Rooms page (Home has its own header now) */}
         {page === "rooms" && (
           <div
             className="global-top-tools"
@@ -754,7 +899,6 @@ function AppInner() {
           )}
         </div>
 
-        {/* ================= CUSTOM IMAGE BOTTOM NAV ================= */}
         {!chatActive &&
           ["home", "explore", "rooms", "chats", "mine"].includes(page) &&
           !subPage && (
@@ -811,10 +955,7 @@ function AppInner() {
                       }}
                     >
                       <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-                        <path
-                          d="M12 15a3 3 0 0 0 3-3V7a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Z"
-                          fill="#fff"
-                        />
+                        <path d="M12 15a3 3 0 0 0 3-3V7a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Z" fill="#fff" />
                         <path
                           d="M19 11a7 7 0 0 1-14 0M12 18v3M8.5 21h7"
                           stroke="#fff"
@@ -1024,7 +1165,17 @@ function AppInner() {
                 {activeRoom.coverEmoji || "🎙️"}
               </div>
               <div style={{ minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 11,
+                    fontWeight: 800,
+                    color: "#fff",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
                   {activeRoom.name}
                 </p>
                 <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
