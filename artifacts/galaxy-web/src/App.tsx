@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { onAuthStateChanged, User as FBUser, getRedirectResult, signOut } from "firebase/auth";
-import { auth } from "./lib/firebase";
+import { ref as dbRef, onValue } from "firebase/database";
+import { auth, db } from "./lib/firebase";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
   UserProfile,
@@ -57,7 +58,6 @@ const NAV = [
   { id: "mine", img: "/Mine.icon.png", label: "Mine" },
 ] as const;
 
-// ✅ Fallback profile — जब DB slow हो तो app आगे बढ़े
 function makeFallbackProfile(u: FBUser): UserProfile {
   return {
     uid: u.uid,
@@ -88,7 +88,6 @@ function AppInner() {
   const [subPage, setSubPage] = useState<string | null>(null);
   const [viewedProfile, setViewedProfile] = useState<UserProfile | null>(null);
 
-  // 🆕 Loading debug states
   const [loadingStage, setLoadingStage] = useState("Checking account...");
   const [showStuckHelp, setShowStuckHelp] = useState(false);
 
@@ -99,26 +98,83 @@ function AppInner() {
   const maintSubCleanup = useRef<(() => void) | null>(null);
   const isInitialized = useRef(false);
   const pageHistoryRef = useRef<NavPage[]>(["home"]);
-  const [isOnline, setIsOnline] = useState(true);
+
+  // ✅ Fixed connection state: true initially, grace period before offline banner
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
   const [isPipMode, setIsPipMode] = useState(false);
   const { showToast } = useToast();
 
-  // Redirect result consume
   useEffect(() => {
     getRedirectResult(auth).catch(console.error);
   }, []);
 
-  // Connection status
+  // ✅ FIXED CONNECTION LOGIC (grace period + navigator.onLine)
   useEffect(() => {
-    let offValue: (() => void) | null = null;
-    Promise.all([import("firebase/database"), import("./lib/firebase")]).then(
-      ([{ ref: dbRef, onValue }, { db }]) => {
-        const connRef = dbRef(db, ".info/connected");
-        offValue = onValue(connRef, snap => setIsOnline(snap.val() === true)) as unknown as () => void;
+    let mounted = true;
+    let unsub: (() => void) | null = null;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearGrace = () => {
+      if (graceTimer) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+      }
+    };
+
+    const handleOnline = () => {
+      clearGrace();
+      if (mounted) setIsOnline(true);
+    };
+
+    const handleOffline = () => {
+      clearGrace();
+      if (mounted) setIsOnline(false);
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    const connRef = dbRef(db, ".info/connected");
+    unsub = onValue(
+      connRef,
+      snap => {
+        if (!mounted) return;
+        const connected = snap.val() === true;
+        if (connected) {
+          clearGrace();
+          setIsOnline(true);
+        } else {
+          const navOnline =
+            typeof navigator === "undefined" ? true : navigator.onLine !== false;
+
+          if (!navOnline) {
+            // Browser hi offline hai -> turant banner dikhao
+            clearGrace();
+            setIsOnline(false);
+          } else {
+            // Slow network / momentary socket blip -> 6 sec wait karo
+            if (!graceTimer) {
+              graceTimer = setTimeout(() => {
+                if (mounted) setIsOnline(false);
+                graceTimer = null;
+              }, 6000);
+            }
+          }
+        }
+      },
+      err => {
+        console.warn("[Connection] .info/connected error:", err);
       }
     );
+
     return () => {
-      if (offValue) offValue();
+      mounted = false;
+      clearGrace();
+      if (unsub) unsub();
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
     };
   }, []);
 
@@ -141,7 +197,7 @@ function AppInner() {
     return () => window.removeEventListener("popstate", handlePop);
   }, []);
 
-  // ==================== MAIN AUTH FLOW (NEVER HANGS) ====================
+  // ==================== MAIN AUTH FLOW ====================
   useEffect(() => {
     console.log("[AUTH] useEffect mounted, setting up onAuthStateChanged");
 
@@ -165,7 +221,6 @@ function AppInner() {
         }
         isInitialized.current = true;
 
-        // 1. Subscriptions first
         userSubCleanup.current?.();
         userSubCleanup.current = subscribeUser(u.uid, up => {
           console.log("[AUTH] subscribeUser fired:", !!up);
@@ -183,7 +238,6 @@ function AppInner() {
         maintSubCleanup.current?.();
         maintSubCleanup.current = subscribeMaintenanceMode(setMaintenance);
 
-        // 2. Safety timeout — 8s
         const safetyTimeout = setTimeout(() => {
           console.warn("[AUTH] initUser TIMEOUT — using fallback profile");
           setProfile(prev => prev || makeFallbackProfile(u));
@@ -192,7 +246,6 @@ function AppInner() {
           showToast("Connection slow — using offline profile", "info");
         }, 8000);
 
-        // 3. initUser call
         console.log("[AUTH] Calling initUser for", u.uid);
         initUser(
           u.uid,
@@ -208,7 +261,6 @@ function AppInner() {
             setAuthLoading(false);
             setLoadingStage("Ready!");
 
-            // Non-blocking extras
             claimDailyReward(u.uid, p)
               .then(reward => {
                 if (reward) {
@@ -234,7 +286,6 @@ function AppInner() {
                 if (autoRoom) {
                   try {
                     const { ref, get } = await import("firebase/database");
-                    const { db } = await import("./lib/firebase");
                     const roomSnap = await get(ref(db, `rooms/${autoRoom}`));
                     if (roomSnap.exists()) {
                       const room = { ...roomSnap.val(), id: autoRoom } as Room;
@@ -695,6 +746,9 @@ function AppInner() {
     }
   };
 
+  const browserOffline =
+    typeof navigator !== "undefined" ? navigator.onLine === false : false;
+
   return (
     <div className="app-wrapper">
       <div className="stars" />
@@ -713,13 +767,17 @@ function AppInner() {
               justifyContent: "center",
               gap: 8,
               padding: "8px 16px",
+              paddingTop: "calc(8px + env(safe-area-inset-top, 0px))",
               maxWidth: 400,
               margin: "0 auto",
+              pointerEvents: "none",
             }}
           >
-            <span style={{ fontSize: 14 }}>📡</span>
+            <span style={{ fontSize: 14 }}>{browserOffline ? "📡" : "🔄"}</span>
             <span style={{ fontSize: 12, fontWeight: 700, color: "#ff9999" }}>
-              No internet connection — reconnecting…
+              {browserOffline
+                ? "No internet connection — reconnecting…"
+                : "Reconnecting to server…"}
             </span>
           </div>
         )}
