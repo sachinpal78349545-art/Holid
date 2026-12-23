@@ -3,10 +3,8 @@ import React, { useState } from "react";
 import {
   GoogleAuthProvider,
   signInWithPopup,
-  signInAnonymously,
-  createUserWithEmailAndPassword,
+  signInWithRedirect,
   signInWithEmailAndPassword,
-  updateProfile,
 } from "firebase/auth";
 import { auth } from "../lib/firebase";
 
@@ -19,14 +17,9 @@ interface Props {
 export default function AuthPage({ onDone }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [mode, setMode] = useState<"main" | "email-login" | "email-signup" | "phone">("main");
+  const [mode, setMode] = useState<"main" | "email-login">("main");
   const [emailVal, setEmailVal] = useState("");
   const [passwordVal, setPasswordVal] = useState("");
-  const [nameVal, setNameVal] = useState("");
-  const [phone, setPhone] = useState("");
-  const [otpCode, setOtpCode] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpLoading, setOtpLoading] = useState(false);
 
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
@@ -50,6 +43,7 @@ export default function AuthPage({ onDone }: Props) {
     }
   };
 
+  // ==================== GOOGLE LOGIN ====================
   const signInWithGoogle = async () => {
     setLoading(true);
     setError("");
@@ -59,49 +53,37 @@ export default function AuthPage({ onDone }: Props) {
       await signInWithPopup(auth, provider);
       onDone();
     } catch (e: any) {
-      if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") {
+      const code = e?.code || "";
+      if (
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request"
+      ) {
         setLoading(false);
         return;
       }
-      if (e.code === "auth/popup-blocked") {
-        setError("Popup blocked. Please allow popups and try again.");
-      } else if (e.code === "auth/unauthorized-domain") {
-        setError("This domain isn't authorized in Firebase. Add it under Auth → Settings → Authorized domains.");
+      if (
+        code === "auth/popup-blocked" ||
+        code === "auth/operation-not-supported-in-this-environment" ||
+        code === "auth/internal-error"
+      ) {
+        try {
+          await signInWithRedirect(auth, provider);
+          return;
+        } catch (err2: any) {
+          setError(err2?.message || "Google sign-in failed. Please try again.");
+        }
+      } else if (code === "auth/unauthorized-domain") {
+        setError(
+          "This domain isn't authorized in Firebase. Add it under Auth → Settings → Authorized domains."
+        );
       } else {
-        setError(e.message || "Sign in failed.");
+        setError(e?.message || "Sign in failed.");
       }
       setLoading(false);
     }
   };
 
-  const handleEmailSignup = async () => {
-    if (!nameVal.trim()) {
-      setError("Please enter your name");
-      return;
-    }
-    if (!emailVal.trim() || !passwordVal) {
-      setError("Please fill in all fields");
-      return;
-    }
-    if (passwordVal.length < 6) {
-      setError("Password must be at least 6 characters");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const cred = await createUserWithEmailAndPassword(auth, emailVal.trim(), passwordVal);
-      await updateProfile(cred.user, { displayName: nameVal.trim() });
-      onDone();
-    } catch (e: any) {
-      if (e.code === "auth/email-already-in-use") setError("Email already registered. Try logging in.");
-      else if (e.code === "auth/invalid-email") setError("Invalid email address.");
-      else if (e.code === "auth/weak-password") setError("Password too weak. Use at least 6 characters.");
-      else setError(e.message || "Signup failed.");
-      setLoading(false);
-    }
-  };
-
+  // ==================== EMAIL / ID LOGIN ====================
   const handleEmailLogin = async () => {
     if (!emailVal.trim() || !passwordVal) {
       setError("Please fill in all fields");
@@ -113,54 +95,28 @@ export default function AuthPage({ onDone }: Props) {
       await signInWithEmailAndPassword(auth, emailVal.trim(), passwordVal);
       onDone();
     } catch (e: any) {
-      if (e.code === "auth/user-not-found" || e.code === "auth/invalid-credential") {
+      const code = e?.code || "";
+      if (code === "auth/user-not-found" || code === "auth/invalid-credential") {
         setError("Invalid email or password.");
-      } else if (e.code === "auth/wrong-password") {
+      } else if (code === "auth/wrong-password") {
         setError("Incorrect password.");
-      } else if (e.code === "auth/too-many-requests") {
+      } else if (code === "auth/invalid-email") {
+        setError("Please enter a valid email.");
+      } else if (code === "auth/too-many-requests") {
         setError("Too many attempts. Try again later.");
       } else {
-        setError(e.message || "Login failed.");
+        setError(e?.message || "Login failed.");
       }
       setLoading(false);
-    }
-  };
-
-  const handleSendOTP = async () => {
-    if (phone.length < 10) {
-      setError("Please enter a valid phone number");
-      return;
-    }
-    setOtpLoading(true);
-    setError("");
-    await new Promise((r) => setTimeout(r, 1500));
-    setOtpSent(true);
-    setOtpLoading(false);
-  };
-
-  const handleVerifyOTP = async () => {
-    if (otpCode.length !== 6) {
-      setError("Please enter a 6-digit code");
-      return;
-    }
-    setOtpLoading(true);
-    setError("");
-    try {
-      await signInAnonymously(auth);
-      onDone();
-    } catch {
-      setError("Verification failed.");
-      setOtpLoading(false);
     }
   };
 
   const goBack = () => {
     setMode("main");
     setError("");
-    setOtpSent(false);
     setEmailVal("");
     setPasswordVal("");
-    setNameVal("");
+    setLoading(false);
   };
 
   const backBtn = (
@@ -205,18 +161,6 @@ export default function AuthPage({ onDone }: Props) {
       }}
     >
       {error}
-      {error.includes("new tab") && (
-        <div style={{ marginTop: 8 }}>
-          <a
-            href={window.location.href}
-            target="_blank"
-            rel="noreferrer"
-            style={{ color: "#7c3aed", textDecoration: "underline" }}
-          >
-            Open in new tab {"\u2192"}
-          </a>
-        </div>
-      )}
     </div>
   );
 
@@ -277,7 +221,7 @@ export default function AuthPage({ onDone }: Props) {
           margin: "auto 0",
         }}
       >
-        {/* ==================== MAIN VIEW ==================== */}
+        {/* MAIN VIEW */}
         {mode === "main" && (
           <>
             <div style={{ textAlign: "center" }}>
@@ -316,8 +260,15 @@ export default function AuthPage({ onDone }: Props) {
               </p>
             </div>
 
-            {/* Actions Stack (1st Google Login, 2nd Id Login) */}
-            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 14, alignItems: "center" }}>
+            <div
+              style={{
+                width: "100%",
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+                alignItems: "center",
+              }}
+            >
               {/* 1. GOOGLE LOGIN */}
               <button
                 onClick={() => checkTermsAndExecute(signInWithGoogle)}
@@ -376,12 +327,14 @@ export default function AuthPage({ onDone }: Props) {
           </>
         )}
 
-        {/* ==================== EMAIL LOGIN (via Id Login) ==================== */}
+        {/* EMAIL / ID LOGIN VIEW */}
         {mode === "email-login" && (
           <>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 42, marginBottom: 6 }}>🔒</div>
-              <h2 style={{ fontSize: 23, fontWeight: 900, margin: 0, color: "#3b0764" }}>Welcome Back</h2>
+              <h2 style={{ fontSize: 23, fontWeight: 900, margin: 0, color: "#3b0764" }}>
+                Welcome Back
+              </h2>
               <p style={{ color: "#6d28d9", fontSize: 13, marginTop: 4, fontWeight: 600 }}>
                 Log in to your Nimo Chat account
               </p>
@@ -392,6 +345,7 @@ export default function AuthPage({ onDone }: Props) {
                 style={inputStyle}
                 placeholder="Email / ID"
                 type="email"
+                autoComplete="email"
                 value={emailVal}
                 onChange={(e) => setEmailVal(e.target.value)}
               />
@@ -400,15 +354,12 @@ export default function AuthPage({ onDone }: Props) {
                 style={inputStyle}
                 placeholder="Password"
                 type="password"
+                autoComplete="current-password"
                 value={passwordVal}
                 onChange={(e) => setPasswordVal(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleEmailLogin()}
               />
-              <button
-                onClick={handleEmailLogin}
-                disabled={loading}
-                style={primaryBtnStyle}
-              >
+              <button onClick={handleEmailLogin} disabled={loading} style={primaryBtnStyle}>
                 {loading ? "Logging in..." : "Log In"}
               </button>
             </div>
