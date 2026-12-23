@@ -1,5 +1,5 @@
 import React from "react";
-import { Wallet, Share2, Power, Trophy, Users } from "lucide-react";
+import { Wallet, Share2, Power, Trophy, Users, Settings, UserPlus, UserMinus } from "lucide-react";
 import { Room } from "../../lib/roomService";
 
 function getSafeAvatarUrl(val: any): string {
@@ -17,7 +17,11 @@ function isValidUrl(u: string): boolean {
 interface Props {
   room: Room;
   liveCount: number;
+  hasControl: boolean;
+  isFollowing: boolean;
   onOpenControlPanel: () => void;
+  onFollow: () => void;
+  onUnfollow: () => void;
   onShowUsersPanel: () => void;
   onShowCloseMenu: () => void;
   onShare: () => void;
@@ -27,7 +31,11 @@ interface Props {
 export default function RoomHeader({
   room,
   liveCount,
+  hasControl,
+  isFollowing,
   onOpenControlPanel,
+  onFollow,
+  onUnfollow,
   onShowUsersPanel,
   onShowCloseMenu,
   onShare,
@@ -51,8 +59,9 @@ export default function RoomHeader({
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        {/* Room DP Pill */}
         <div
-          onClick={onOpenControlPanel}
+          onClick={hasControl ? onOpenControlPanel : undefined}
           style={{
             display: "flex",
             alignItems: "center",
@@ -60,12 +69,12 @@ export default function RoomHeader({
             background: "rgba(20,40,62,0.62)",
             border: "1px solid rgba(255,255,255,0.18)",
             borderRadius: 28,
-            padding: "5px 12px 5px 5px",
+            padding: "5px 10px 5px 5px",
             backdropFilter: "blur(10px)",
-            cursor: "pointer",
+            cursor: hasControl ? "pointer" : "default",
             minWidth: 0,
             flex: 1,
-            maxWidth: "60%",
+            maxWidth: "64%",
           }}
         >
           <div
@@ -88,15 +97,13 @@ export default function RoomHeader({
                 src={avatarSrc}
                 alt=""
                 style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.display = "none";
-                }}
               />
             ) : (
               avatarEmoji
             )}
           </div>
-          <div style={{ minWidth: 0 }}>
+
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div
               style={{
                 fontSize: 14,
@@ -114,8 +121,62 @@ export default function RoomHeader({
               ID: {roomIdText}
             </div>
           </div>
+
+          {/* Owner/Admin -> Settings Box | Normal User -> Follow/Unfollow */}
+          {hasControl ? (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenControlPanel();
+              }}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 10,
+                background: "rgba(108,92,231,0.35)",
+                border: "1px solid rgba(162,155,254,0.6)",
+                color: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                flexShrink: 0,
+                padding: 0,
+              }}
+              title="Room Settings"
+            >
+              <Settings size={16} />
+            </button>
+          ) : (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isFollowing) onUnfollow();
+                else onFollow();
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "5px 8px",
+                borderRadius: 14,
+                background: isFollowing ? "rgba(255,255,255,0.12)" : "#10b981",
+                border: isFollowing ? "1px solid rgba(255,255,255,0.28)" : "none",
+                color: "#fff",
+                fontSize: 10,
+                fontWeight: 800,
+                cursor: "pointer",
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {isFollowing ? <UserMinus size={12} /> : <UserPlus size={12} />}
+              {isFollowing ? "Unfollow" : "Follow"}
+            </button>
+          )}
         </div>
 
+        {/* Top Right Actions */}
         <div style={{ display: "flex", gap: 14, alignItems: "center", flexShrink: 0 }}>
           <button aria-label="Wallet" onClick={onWalletClick} style={iconBtnStyle}>
             <Wallet size={21} strokeWidth={2} color="#fff" />
