@@ -1,4 +1,4 @@
-// VoiceRoomPage.tsx – SINGLE FILE (All Room UI merged + New Gift Animation)
+// VoiceRoomPage.tsx – SINGLE FILE (All Room UI + New Profile Sheet)
 import React, { useState, useEffect, useRef } from "react";
 import { uploadWithAppCheck, db } from "../lib/firebase";
 import { getStoreItem, STORE_ITEMS } from "../lib/storeService";
@@ -30,6 +30,8 @@ import { ref as dbRef, get } from "firebase/database";
 import {
   Wallet, Share2, Power, Trophy, Users, Mic, MicOff, Gift, Grip,
   Send, Smile, MessageCircle, Volume2, VolumeX, X,
+  ChevronRight, ArrowLeft, Settings as SettingsIcon,
+  CheckCircle2, Circle, UserX, Crown, Loader2,
 } from "lucide-react";
 
 // ─── Inline helpers from types.ts ───
@@ -76,11 +78,7 @@ export default function VoiceRoomPage({
   const [selectedUserUid, setSelectedUserUid] = useState<string | null>(null);
   const [welcomeAnim, setWelcomeAnim] = useState<string | null>(null);
   const [profileSheetSeat, setProfileSheetSeat] = useState<number | null>(null);
-  const [controlPanel, setControlPanel] = useState(false);
-  const [cpTab, setCpTab] = useState<"profile" | "follower" | "events">("profile");
-  const [cpSubView, setCpSubView] = useState<null | "blocked" | "advanced" | "country">(null);
-  const [cpEditName, setCpEditName] = useState("");
-  const [cpAnnouncement, setCpAnnouncement] = useState("");
+  const [showProfileSheet, setShowProfileSheet] = useState(false); // 🆕 Room DP → Profile Sheet
   const [memberSearch, setMemberSearch] = useState("");
   const [showReportModal, setShowReportModal] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState("");
@@ -88,8 +86,6 @@ export default function VoiceRoomPage({
   const [activeGame, setActiveGame] = useState<string | null>(null);
   const [isSpeakerOff, setIsSpeakerOff] = useState(false);
   const [equippedFrames, setEquippedFrames] = useState<Record<string, string>>({});
-  const [cpDpUploading, setCpDpUploading] = useState(false);
-  const cpDpRef = useRef<HTMLInputElement>(null);
   const [waitlist, setWaitlist] = useState<Array<{ uid: string; name: string; avatar: string; joinedAt: number }>>([]);
   const [showWaitlist, setShowWaitlist] = useState(false);
   const [pkBattle, setPkBattle] = useState<PKBattle | null>(null);
@@ -444,7 +440,6 @@ export default function VoiceRoomPage({
     await sendRoomMessage(roomId, { userId: user.uid, username: user.name, avatar: user.avatar, text: e, type: "emoji" }).catch(console.error);
   };
 
-  // 🆕 New UI Gift Animation triggered here (keeps Firebase sendGift logic)
   const handleGift = async (gift: { emoji: string; name: string; cost: number; url?: string; animationType?: string; soundUrl?: string }, combo = 1) => {
     if (!room) return;
     const totalCost = gift.cost * combo;
@@ -454,14 +449,12 @@ export default function VoiceRoomPage({
     const success = await sendGift(user.uid, user, recipientId, gift.emoji, totalCost);
     if (!success) { showToast(`Not enough coins! Need ${totalCost}`); return; }
 
-    // Trigger new UI flying gift + marquee banner
     const comboLabel = combo > 1 ? ` x${combo}` : "";
     setGiftFly({ emoji: gift.emoji, label: `${gift.name}${comboLabel}` });
     setGiftMarquee(`Hi sent ${gift.emoji} ${gift.name}${comboLabel} to ${recipientName}`);
     setTimeout(() => setGiftFly(null), 2400);
     setTimeout(() => setGiftMarquee(null), 3600);
 
-    // Floats
     const floatCount = Math.min(combo * 3, 15);
     for (let i = 0; i < floatCount; i++) setTimeout(() => spawnFloat(gift.emoji, true), i * 200);
 
@@ -648,16 +641,6 @@ export default function VoiceRoomPage({
     }
   };
 
-  const openControlPanel = () => {
-    if (!room) return;
-    setControlPanel(true);
-    setCpEditName(room.name);
-    setCpAnnouncement(room.announcement || "");
-    setCpTab("profile");
-    setCpSubView(null);
-  };
-
-  // 🆕 Clear chat for everyone
   const clearRoomChatAll = async () => {
     const now = Date.now();
     try {
@@ -764,7 +747,6 @@ export default function VoiceRoomPage({
           }}>{f.item}</div>
         ))}
 
-        {/* 🆕 NEW UI FLYING GIFT ANIMATION */}
         {giftFly && (
           <div style={{
             position: "fixed", inset: 0, zIndex: 1500,
@@ -778,7 +760,6 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* 🆕 GIFT MARQUEE BANNER */}
         {giftMarquee && (
           <div style={{
             position: "fixed", top: 90, left: "50%", transform: "translateX(-50%)",
@@ -798,7 +779,6 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* WELCOME ENTRY BANNER */}
         {welcomeAnim && (
           <div style={{
             position: "fixed", top: 140, left: "50%", transform: "translateX(-50%)",
@@ -810,18 +790,17 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* ═══ TOP: ROOM HEADER (Inline) ═══ */}
+        {/* ═══ TOP: ROOM HEADER — DP pill click → Profile Sheet ═══ */}
         <RoomHeaderInline
           room={room}
           liveCount={liveCount}
-          onOpenControlPanel={openControlPanel}
+          onOpenControlPanel={() => setShowProfileSheet(true)}
           onShowUsersPanel={() => setShowUsersPanel(true)}
           onShowCloseMenu={() => setShowCloseMenu(true)}
           onShare={shareRoom}
           onWalletClick={() => showToast(`🪙 Coins: ${user.coins?.toLocaleString?.() || 0}`)}
         />
 
-        {/* ═══ SEAT GRID (Inline, fixed below header) ═══ */}
         <SeatGridInline
           room={room}
           userUid={user.uid}
@@ -835,7 +814,6 @@ export default function VoiceRoomPage({
           onSeatTap={async (i, seat) => {
             if (i >= (room.maxMics || 20)) return;
 
-            // Normal User → direct join / leave
             if (!hasControl) {
               if (seat.userId === user.uid) {
                 await disableMicForSeat();
@@ -857,12 +835,10 @@ export default function VoiceRoomPage({
               return;
             }
 
-            // Admin / Owner → White Action Sheet
             setSeatActionIdx(i);
           }}
         />
 
-        {/* Waitlist button if all seats occupied & locked */}
         {!isOnSeat && room.seats.every(s => s.userId || s.isLocked) && (
           <div style={{ flexShrink: 0, padding: "4px 16px", display: "flex", alignItems: "center", gap: 8 }}>
             {waitlist.some(w => w.uid === user.uid) ? (
@@ -879,7 +855,6 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* ═══ CHAT SECTION (Flex 1, only this scrolls, starts right below seats) ═══ */}
         <ChatSectionInline
           messages={messages}
           userId={user.uid}
@@ -892,7 +867,6 @@ export default function VoiceRoomPage({
           onClapClick={(msg) => handleReaction("👏")}
         />
 
-        {/* SEAT FLOATS */}
         {seatFloats.map(f => (
           <div key={f.id} style={{
             position: "fixed", left: f.left, top: f.top, zIndex: 1500,
@@ -901,7 +875,6 @@ export default function VoiceRoomPage({
           }}>{f.emoji}</div>
         ))}
 
-        {/* ═══ BOTTOM BAR (Inline, Gift ↔ 4-Box swapped) ═══ */}
         <BottomBarInline
           room={room}
           user={user}
@@ -923,7 +896,7 @@ export default function VoiceRoomPage({
           onFloatEmoji={spawnFloatAtSeat}
         />
 
-        {/* ══════════ NEW WHITE SEAT ACTION SHEET (Owner/Admin) ══════════ */}
+        {/* WHITE SEAT ACTION SHEET */}
         {seatActionIdx !== null && (() => {
           const idx = seatActionIdx;
           const seat = room.seats[idx];
@@ -954,7 +927,6 @@ export default function VoiceRoomPage({
                   {occ ? `Seat No.${idx + 1} • ${occ.username}` : `Seat No.${idx + 1} (Empty)`}
                 </div>
 
-                {/* Lock / Unlock */}
                 <button
                   className="white-sheet-item"
                   onClick={async () => {
@@ -966,7 +938,6 @@ export default function VoiceRoomPage({
                   {seat.isLocked ? "Unlock seat" : "Lock seat"}
                 </button>
 
-                {/* Disable / Enable mic */}
                 <button
                   className="white-sheet-item"
                   onClick={async () => {
@@ -1050,7 +1021,7 @@ export default function VoiceRoomPage({
           );
         })()}
 
-        {/* ══════════ ROOM TOOLS SHEET (4-Box click: Clear Chat + Games) ══════════ */}
+        {/* ROOM TOOLS SHEET */}
         {roomToolsOpen && (
           <div
             onClick={() => setRoomToolsOpen(false)}
@@ -1087,7 +1058,7 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* ══════════ USER PROFILE SHEET (New inline) ══════════ */}
+        {/* USER PROFILE SHEET (for seat users) */}
         {profileSheetSeat !== null && room.seats[profileSheetSeat] && (
           <UserProfileSheetInline
             seatIndex={profileSheetSeat}
@@ -1138,7 +1109,7 @@ export default function VoiceRoomPage({
           />
         )}
 
-        {/* ══════════ GAMES & MODALS (original preserved) ══════════ */}
+        {/* GAMES */}
         {showGameHub && (
           <GameHub
             hasControl={hasControl}
@@ -1152,232 +1123,15 @@ export default function VoiceRoomPage({
         {activeGame === "tod" && <TruthDareWheel roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} roomUsers={roomUsers.map(u => ({ uid: u.uid, name: u.name }))} onClose={() => setActiveGame(null)} />}
         {activeGame === "snake" && <SnakeLadders roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} onClose={() => setActiveGame(null)} />}
 
-        {/* CONTROL PANEL (Profile/Follower/Events/Settings) with Mic Count 10/15/20 */}
-        {controlPanel && (() => {
-          const followers = room.roomFollowers ? Object.values(room.roomFollowers) : [];
-          const followerCount = followers.length;
-          const bannedCount = (room.bannedUsers || []).length;
-          const lvl = room.roomLevel || 1;
-          const xpCur = (lvl - 1) * 3000 + Math.min(2999, Math.floor(followerCount * 60));
-          const xpMax = lvl * 3000;
-          const xpPct = Math.min(100, Math.max(2, (xpCur / xpMax) * 100));
-          const enterPerm = room.enterPermission || "everyone";
-          const micPerm = room.micPermission || "all";
-          const modeVal = room.mode || "voice";
-          const country = room.country || "Global";
-          const closePanel = () => { setControlPanel(false); setCpSubView(null); };
-
-          const Row = ({ label, value, onClick, danger, badge }: any) => (
-            <button onClick={onClick} disabled={!onClick}
-              style={{
-                display: "flex", alignItems: "center", gap: 12, width: "100%",
-                padding: "14px 16px", background: "rgba(255,255,255,0.025)",
-                border: "1px solid rgba(255,255,255,0.05)", borderRadius: 14,
-                cursor: onClick ? "pointer" : "default", fontFamily: "inherit",
-                color: danger ? "#ff6b8a" : "#fff", textAlign: "left",
-              }}>
-              <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>{label}</span>
-              {badge}
-              {value !== undefined && <span style={{ fontSize: 13, color: "rgba(162,155,254,0.7)", fontWeight: 600 }}>{value}</span>}
-              {onClick && <span style={{ color: "rgba(162,155,254,0.4)", fontSize: 14 }}>{"\u203A"}</span>}
-            </button>
-          );
-
-          return (
-            <div style={{
-              position: "fixed", inset: 0, zIndex: 1900, maxWidth: 400, margin: "0 auto",
-              background: "linear-gradient(160deg, #1A0F2E, #0F0F1A)",
-              display: "flex", flexDirection: "column", animation: "slideUp 0.3s ease",
-            }}>
-              <div style={{ display: "flex", alignItems: "center", padding: "52px 16px 8px" }}>
-                <button onClick={cpSubView ? () => setCpSubView(null) : closePanel} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 22, color: "#A29BFE", padding: 4 }}>
-                  {cpSubView ? "\u2190" : "\u2715"}
-                </button>
-                {cpSubView && (
-                  <h2 style={{ flex: 1, textAlign: "center", marginRight: 30, fontSize: 16, fontWeight: 800 }}>
-                    {cpSubView === "blocked" ? "Blocked List" : cpSubView === "advanced" ? "Advanced" : "Country"}
-                  </h2>
-                )}
-              </div>
-
-              {!cpSubView && (
-                <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "0 8px" }}>
-                  {([
-                    { k: "profile" as const, label: "Profile" },
-                    { k: "follower" as const, label: `Follower (${followerCount})` },
-                    { k: "events" as const, label: "Events" },
-                  ]).map(t => (
-                    <button key={t.k} onClick={() => setCpTab(t.k)} style={{
-                      flex: 1, padding: "12px 0", border: "none", cursor: "pointer", background: "transparent",
-                      color: cpTab === t.k ? "#fff" : "rgba(162,155,254,0.45)",
-                      fontSize: 14, fontWeight: cpTab === t.k ? 800 : 600, fontFamily: "inherit", position: "relative",
-                    }}>
-                      {t.label}
-                      {cpTab === t.k && <span style={{ position: "absolute", bottom: -1, left: "30%", right: "30%", height: 3, borderRadius: 2, background: "#6C5CE7" }} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
-                {cpSubView === "blocked" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {bannedCount === 0 ? <p style={{ textAlign: "center", padding: 40, color: "rgba(162,155,254,0.5)" }}>No blocked users</p> : (
-                      (room.bannedUsers || []).map(uid => (
-                        <div key={uid} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, background: "rgba(255,100,130,0.04)" }}>
-                          <span style={{ flex: 1, fontSize: 12, fontFamily: "monospace" }}>{uid.slice(0, 18)}...</span>
-                          {isOwner && (
-                            <button onClick={() => unbanUser(roomId, uid).then(() => showToast("User unbanned")).catch(console.error)}>Unban</button>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {cpSubView === "country" && (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
-                    {["Global", "India", "Pakistan", "Bangladesh", "USA", "UK", "UAE", "Saudi Arabia", "Indonesia", "Turkey", "Egypt", "Nigeria"].map(c => (
-                      <button key={c} onClick={() => hasControl && updateRoomSettings(roomId, { country: c }).then(() => { showToast("Country updated!"); setCpSubView(null); }).catch(console.error)}
-                        style={{
-                          padding: "12px 14px", borderRadius: 12, fontFamily: "inherit", fontSize: 13, fontWeight: 600,
-                          border: country === c ? "1.5px solid #6C5CE7" : "1px solid rgba(255,255,255,0.08)",
-                          background: country === c ? "rgba(108,92,231,0.15)" : "rgba(255,255,255,0.03)",
-                          color: country === c ? "#A29BFE" : "#fff",
-                        }}>{c}</button>
-                    ))}
-                  </div>
-                )}
-
-                {cpSubView === "advanced" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    <div style={{ background: "rgba(108,92,231,0.06)", borderRadius: 16, padding: 14 }}>
-                      <label style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", fontWeight: 700, marginBottom: 8, display: "block" }}>Theme</label>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                        {ROOM_THEMES.map(t => (
-                          <button key={t.id} onClick={() => hasControl && updateRoomSettings(roomId, { theme: t.id }).then(() => showToast("Theme updated!")).catch(console.error)}
-                            style={{
-                              padding: "7px 14px", borderRadius: 12, border: (room.theme || "galaxy") === t.id ? "1.5px solid #6C5CE7" : "1px solid rgba(255,255,255,0.08)",
-                              background: (room.theme || "galaxy") === t.id ? "rgba(108,92,231,0.2)" : "rgba(255,255,255,0.03)",
-                              fontSize: 12, fontWeight: 600, color: (room.theme || "galaxy") === t.id ? "#A29BFE" : "rgba(162,155,254,0.4)",
-                            }}>{t.name}</button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* 🆕 MIC COUNT 10 / 15 / 20 ONLY */}
-                    <div style={{ background: "rgba(108,92,231,0.06)", borderRadius: 16, padding: 14 }}>
-                      <label style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", fontWeight: 700, marginBottom: 6, display: "block" }}>Mic Seats</label>
-                      {hasControl ? (
-                        <select
-                          value={room.maxMics || 20}
-                          onChange={async e => {
-                            const newMax = parseInt(e.target.value);
-                            for (let i = newMax; i < room.seats.length; i++) {
-                              if (room.seats[i]?.userId) await kickFromSeat(roomId, i).catch(console.error);
-                            }
-                            await updateRoomSettings(roomId, { maxMics: newMax });
-                            showToast(`Updated to ${newMax} seats!`);
-                          }}
-                          style={{
-                            width: "100%", padding: "8px 10px", borderRadius: 10, fontSize: 14, fontWeight: 800,
-                            background: "rgba(255,255,255,0.05)", border: "1px solid rgba(108,92,231,0.2)",
-                            color: "#A29BFE", fontFamily: "inherit",
-                          }}>
-                          {[10, 15, 20].map(n => <option key={n} value={n}>{n} seats</option>)}
-                        </select>
-                      ) : <p style={{ fontSize: 14, color: "#A29BFE", fontWeight: 700 }}>{room.maxMics || 20} seats</p>}
-                    </div>
-                  </div>
-                )}
-
-                {!cpSubView && cpTab === "profile" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "8px 4px" }}>
-                      <div style={{
-                        width: 64, height: 64, borderRadius: 32, fontSize: 32, overflow: "hidden",
-                        background: "rgba(108,92,231,0.12)", border: "2px solid rgba(108,92,231,0.3)",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                      }}>
-                        {(room.roomAvatar || "").startsWith?.("http") ? (
-                          <img src={room.roomAvatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        ) : (room.coverEmoji || "\u{1F3A4}")}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        {hasControl ? (
-                          <input value={cpEditName} onChange={e => setCpEditName(e.target.value)}
-                            onBlur={() => { if (cpEditName.trim() && cpEditName.trim() !== room.name) updateRoomSettings(roomId, { name: cpEditName.trim() }).then(() => showToast("Name updated!")).catch(console.error); }}
-                            style={{ width: "100%", background: "none", border: "none", color: "#fff", fontSize: 18, fontWeight: 800, fontFamily: "inherit", outline: "none", padding: 0 }} />
-                        ) : <h2 style={{ fontSize: 18, fontWeight: 800 }}>{room.name}</h2>}
-                        <div style={{ fontSize: 12, color: "rgba(162,155,254,0.6)", marginTop: 4 }}>ID:{room.id.slice(5, 21)}</div>
-                      </div>
-                      {hasControl && (
-                        <button onClick={() => setCpSubView("advanced")} style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(108,92,231,0.1)", border: "1px solid rgba(108,92,231,0.2)", color: "#A29BFE" }}>{"\u270F\uFE0F"}</button>
-                      )}
-                    </div>
-
-                    <div style={{ background: "rgba(255,255,255,0.025)", borderRadius: 14, padding: "14px 16px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                        <span style={{ fontSize: 13, fontWeight: 700 }}>Level</span>
-                        <span style={{ fontSize: 11, color: "rgba(162,155,254,0.5)" }}>{xpCur}/{xpMax}</span>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span style={{ fontSize: 12, fontWeight: 800, color: "#A29BFE" }}>LV.{lvl}</span>
-                        <div style={{ flex: 1, height: 8, borderRadius: 4, background: "rgba(108,92,231,0.12)", overflow: "hidden" }}>
-                          <div style={{ width: `${xpPct}%`, height: "100%", background: "linear-gradient(90deg,#6C5CE7,#d946ef)" }} />
-                        </div>
-                        <span style={{ fontSize: 12, fontWeight: 800, color: "rgba(162,155,254,0.5)" }}>LV.{lvl + 1}</span>
-                      </div>
-                    </div>
-
-                    <div style={{ background: "rgba(255,255,255,0.025)", borderRadius: 14, padding: "14px 16px" }}>
-                      <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
-                        <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>Announcement</span>
-                        {hasControl && (
-                          <button onClick={() => updateRoomSettings(roomId, { announcement: cpAnnouncement.trim() }).then(() => showToast("Saved!")).catch(console.error)}
-                            style={{ background: "rgba(108,92,231,0.15)", color: "#A29BFE", border: "none", borderRadius: 8, padding: "4px 10px", fontSize: 11, fontWeight: 700 }}>Save</button>
-                        )}
-                      </div>
-                      {hasControl ? (
-                        <textarea value={cpAnnouncement} onChange={e => setCpAnnouncement(e.target.value)} rows={2}
-                          placeholder="Welcome everyone!"
-                          style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(108,92,231,0.15)", borderRadius: 10, padding: "8px 10px", color: "#fff", fontSize: 12, resize: "none", outline: "none" }} />
-                      ) : <p style={{ fontSize: 12, color: "rgba(162,155,254,0.7)" }}>{room.announcement || "No announcement"}</p>}
-                    </div>
-
-                    <Row label="Follower" value={followerCount} onClick={() => setCpTab("follower")} />
-                    <Row label="Country" value={country} onClick={hasControl ? () => setCpSubView("country") : undefined} />
-                    <Row label="Room enter permission" value={enterPerm === "everyone" ? "Everyone" : "Invite Only"} onClick={hasControl ? () => updateRoomSettings(roomId, { enterPermission: enterPerm === "everyone" ? "invite_only" : "everyone" }).then(() => showToast("Updated!")) : undefined} />
-                    <Row label="Mode" value={modeVal} onClick={hasControl ? () => updateRoomSettings(roomId, { mode: modeVal === "voice" ? "chat" : "voice" }).then(() => showToast("Mode updated!")) : undefined} />
-                    <Row label="Mic permission" value={micPerm === "all" ? "Everyone" : micPerm === "request" ? "Request" : "Admin Only"} onClick={hasControl ? () => { const next = micPerm === "all" ? "request" : micPerm === "request" ? "admin_only" : "all"; updateRoomSettings(roomId, { micPermission: next }).then(() => showToast("Mic permission updated!")); } : undefined} />
-                    <Row label="Blocked list" value={bannedCount} onClick={() => setCpSubView("blocked")} />
-                  </div>
-                )}
-
-                {!cpSubView && cpTab === "follower" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <input placeholder="Search followers..." value={memberSearch} onChange={e => setMemberSearch(e.target.value)}
-                      style={{ borderRadius: 14, padding: "10px 14px", fontSize: 12, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "#fff" }} />
-                    {followers.length === 0 ? <p style={{ textAlign: "center", padding: 40, color: "rgba(162,155,254,0.5)" }}>No followers yet</p> :
-                      followers.filter((f: any) => !memberSearch || f.name?.toLowerCase().includes(memberSearch.toLowerCase())).map((f: any) => (
-                        <div key={f.uid} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: "rgba(255,255,255,0.025)" }}>
-                          <span style={{ flex: 1, fontSize: 13, fontWeight: 700 }}>{f.name}</span>
-                        </div>
-                      ))
-                    }
-                  </div>
-                )}
-
-                {!cpSubView && cpTab === "events" && (
-                  <div style={{ textAlign: "center", padding: 40 }}>
-                    <div style={{ fontSize: 48, marginBottom: 12 }}>{"\u{1F389}"}</div>
-                    <h3 style={{ fontSize: 16, fontWeight: 900 }}>Events Coming Soon</h3>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        {/* ══════ 🆕 NEW ROOM PROFILE SHEET (replaces old control panel) ══════ */}
+        {showProfileSheet && (
+          <RoomProfileSheetInline
+            room={room}
+            user={user}
+            onClose={() => setShowProfileSheet(false)}
+            showToast={showToast}
+          />
+        )}
 
         {/* USERS PANEL */}
         {showUsersPanel && (
@@ -1482,7 +1236,7 @@ export default function VoiceRoomPage({
 }
 
 // ═══════════════════════════════════════════════════════════
-// INLINE SUB-COMPONENTS (All room UI in this single file)
+// INLINE SUB-COMPONENTS
 // ═══════════════════════════════════════════════════════════
 
 function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
@@ -1500,7 +1254,7 @@ function RoleBadge({ role }: { role: "owner" | "admin" | "user" }) {
   return null;
 }
 
-// ─── 1. RoomHeaderInline ───
+// ─── RoomHeaderInline ───
 function RoomHeaderInline({
   room, liveCount, onOpenControlPanel, onShowUsersPanel, onShowCloseMenu, onShare, onWalletClick,
 }: {
@@ -1585,7 +1339,7 @@ const iconBtnStyle: React.CSSProperties = {
   filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.8))",
 };
 
-// ─── 2. SeatGridInline (Dynamic 10/15/20, Admin/Owner can click any seat) ───
+// ─── SeatGridInline ───
 function SeatGridInline({
   room, userUid, hasControl, speakingUids, voiceJoined, hashCode, onSeatTap,
   equippedFrames, officialUids, ghostUids,
@@ -1688,7 +1442,7 @@ function SeatGridInline({
   );
 }
 
-// ─── 3. ChatSectionInline (Flex scroll + white bubble max 250px + wrap) ───
+// ─── ChatSectionInline ───
 function ChatSectionInline({
   messages, userId: _userId, msgEndRef, announcement = "Welcome to join my party!",
   onUserClick = () => {}, onClapClick = () => {},
@@ -1723,7 +1477,6 @@ function ChatSectionInline({
       marginBottom: keyboardHeight > 0 ? keyboardHeight + 60 : 74,
       overflow: "hidden",
     }}>
-      {/* ANNOUNCEMENT BAR */}
       <div style={{
         flexShrink: 0, background: "rgba(0,0,0,0.45)", color: "#34d399",
         padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 500,
@@ -1733,7 +1486,6 @@ function ChatSectionInline({
         Announcement : <span>{announcement}</span>
       </div>
 
-      {/* SCROLLABLE CHAT ONLY */}
       <div style={{
         flex: 1, minHeight: 0, display: "flex", flexDirection: "column",
         gap: 10, overflowY: "auto", overscrollBehavior: "contain",
@@ -1817,7 +1569,7 @@ function ChatSectionInline({
   );
 }
 
-// ─── 4. BottomBarInline (Gift ↔ 4-Box swap + Room Tools) ───
+// ─── BottomBarInline ───
 function BottomBarInline({
   user, inputText, setInputText, isMuted, isSpeakerOff, isOnSeat,
   onSendChat, onSendEmoji, onHandleGift, onMicToggle, onSpeakerToggle,
@@ -1903,12 +1655,10 @@ function BottomBarInline({
             <button onClick={() => { setInputOpen(!inputOpen); setShowEmoji(false); }} style={toolStyle}>
               <MessageCircle size={20} color={inputOpen ? "#d9a6ff" : "#fff"} />
             </button>
-            {/* 🆕 GIFT in left row */}
             <button onClick={() => { setShowEmoji(false); setInputOpen(false); onHandleGift({ emoji: "🌹", name: "Rose", cost: 100 }, 1); }}
               style={{ ...toolStyle, background: "#b52b66a8" }}>
               <Gift size={20} color="#fff" />
             </button>
-            {/* 🆕 4-BOX (Grip) on right -> opens Room Tools */}
             <button onClick={() => { setShowEmoji(false); setInputOpen(false); onOpenRoomTools?.(); }}
               style={{ ...toolStyle, background: "linear-gradient(135deg,#6366f1,#06b6d4)", borderColor: "#93c5fd", boxShadow: "0 0 12px rgba(56,189,248,0.6)" }}>
               <Grip size={20} color="#fff" />
@@ -1935,7 +1685,7 @@ function BottomBarInline({
   );
 }
 
-// ─── 5. UserProfileSheetInline (New clean sheet) ───
+// ─── UserProfileSheetInline (for seat users) ───
 function UserProfileSheetInline({
   seatIndex, seat, viewerRole, isFollowing, onClose, onFollow, onUnfollow,
   onChat, onGift, onInvite, onLeaveSeat, onKick, onToggleMute, onMakeAdmin, showToast,
@@ -2012,4 +1762,487 @@ function SheetBtn({ label, onClick, danger }: { label: string; onClick: () => vo
       fontFamily: "inherit",
     }}>{label}</button>
   );
-                                     }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 🆕 ROOM PROFILE SHEET (replaces old control panel)
+// ═══════════════════════════════════════════════════════════
+function RoomProfileSheetInline({
+  room, user, onClose, showToast,
+}: {
+  room: Room;
+  user: UserProfile;
+  onClose: () => void;
+  showToast: (msg: string, type?: string, icon?: string) => void;
+}) {
+  const [tab, setTab] = useState<"profile" | "member" | "events">("profile");
+  const [screen, setScreen] = useState<null | "settings" | "theme" | "blocked" | "country">(null);
+  const [micOpen, setMicOpen] = useState(false);
+  const [inputModal, setInputModal] = useState<null | {
+    title: string; value: string; onSubmit: (v: string) => Promise<void>;
+  }>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const isOwner = room.hostId === user.uid;
+  const isAdmin = (room.adminIds || []).includes(user.uid);
+  const canEdit = isOwner || isAdmin;
+
+  const update = async (patch: any, msg: string) => {
+    try {
+      await updateRoomSettings(room.id, patch);
+      showToast(msg);
+    } catch { showToast("Update failed"); }
+  };
+
+  const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return showToast("Please select an image");
+    if (file.size > 2 * 1024 * 1024) return showToast("Image must be under 2MB");
+    setUploading(true);
+    try {
+      // ⚠️ Adjust path/signature if your uploadWithAppCheck differs
+      const url = await uploadWithAppCheck(file, `roomAvatars/${room.id}/${Date.now()}_${file.name}`);
+      await updateRoomSettings(room.id, { roomAvatar: url } as any);
+      showToast("Room photo updated");
+    } catch { showToast("Upload failed"); }
+    setUploading(false);
+    e.target.value = "";
+  };
+
+  const pickMicCount = async (n: number) => {
+    try {
+      for (let i = n; i < (room.seats?.length || 20); i++) {
+        if (room.seats[i]?.userId) {
+          await kickFromSeat(room.id, i).catch(() => {});
+        }
+      }
+      await updateRoomSettings(room.id, { maxMics: n } as any);
+      showToast(`Updated to ${n} seats`);
+    } catch { showToast("Failed"); }
+    setMicOpen(false);
+  };
+
+  const cycleMicPerm = () => {
+    const cur = room.micPermission || "all";
+    const next = cur === "all" ? "request" : cur === "request" ? "admin_only" : "all";
+    update({ micPermission: next }, "Mic permission updated");
+  };
+
+  const micPermLabel = room.micPermission === "all" ? "Everyone"
+    : room.micPermission === "request" ? "Request" : "Admin Only";
+
+  const members: any[] = Object.values(room.roomUsers || {});
+  const owner = members.find(m => m.uid === room.hostId || m.role === "owner");
+  const admins = members.filter(m => m.role === "admin");
+  const normals = members.filter(m => m.role === "user" || !m.role);
+  const followerCount = room.roomFollowers ? Object.keys(room.roomFollowers).length : 0;
+
+  return (
+    <>
+      {/* BACKDROP */}
+      <div onClick={onClose} style={RPS.backdrop} />
+
+      {/* MAIN SHEET */}
+      <div style={RPS.sheet}>
+        <div style={{ display: "flex", justifyContent: "center", paddingTop: 12 }}>
+          <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.3)" }} />
+        </div>
+
+        {/* Room info */}
+        <div style={{ padding: "16px 16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+            <div style={RPS.avatarBox}>
+              {room.roomAvatar?.startsWith("http") || room.roomAvatar?.startsWith("/")
+                ? <img src={room.roomAvatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                : <span style={{ fontSize: 26 }}>{room.coverEmoji || "🎵"}</span>}
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 20, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {room.name}
+              </div>
+              <div style={{ display: "flex", gap: 20, marginTop: 8, fontSize: 12, color: "#9ca3af" }}>
+                <span>Member: {members.length}</span>
+                <span>Followers: {followerCount}</span>
+              </div>
+            </div>
+          </div>
+          <button onClick={() => setScreen("settings")} style={RPS.iconBtn}>
+            <SettingsIcon size={20} />
+          </button>
+        </div>
+
+        {/* Tabs */}
+        <div style={{ display: "flex", gap: 32, padding: "0 24px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+          {(["profile", "member", "events"] as const).map(t => {
+            const active = tab === t;
+            return (
+              <button key={t} onClick={() => setTab(t)} style={{
+                position: "relative", paddingBottom: 12, paddingTop: 4, background: "none",
+                border: "none", cursor: "pointer", color: active ? "#fbbf24" : "#9ca3af",
+                fontSize: 15, fontWeight: active ? 600 : 400, textTransform: "capitalize",
+              }}>
+                {t}
+                {active && <span style={{
+                  position: "absolute", bottom: 0, left: "50%", transform: "translateX(-50%)",
+                  width: 28, height: 3, borderRadius: 2, background: "#fbbf24",
+                }} />}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Content */}
+        <div style={{ flex: 1, overflowY: "auto", padding: "20px 20px 32px" }}>
+          {tab === "profile" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+              <RPSSection title="Announcement">
+                <p style={RPS.text}>{room.announcement || "No announcement yet"}</p>
+              </RPSSection>
+              <RPSSection title="Country">
+                <div style={RPS.text}>🌍 {room.country || "Global"}</div>
+              </RPSSection>
+            </div>
+          )}
+
+          {tab === "member" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+              <RPSSection title="Owner">
+                {owner ? <RPSMemberRow m={owner} crown /> : <RPSEmpty text="No owner" />}
+              </RPSSection>
+              <RPSSection title={`Admin(${admins.length})`}>
+                {admins.length
+                  ? admins.map(m => <RPSMemberRow key={m.uid} m={m} />)
+                  : <RPSEmpty text="No admins promoted yet." />}
+              </RPSSection>
+              <RPSSection title={`Room members(${normals.length})`}>
+                {normals.length
+                  ? normals.map(m => <RPSMemberRow key={m.uid} m={m} />)
+                  : <RPSEmpty text="No members yet." />}
+              </RPSSection>
+            </div>
+          )}
+
+          {tab === "events" && (
+            <RPSSection title="Events">
+              <div style={{ ...RPS.text, paddingLeft: 14 }}>
+                No active events in this room right now.
+              </div>
+            </RPSSection>
+          )}
+        </div>
+      </div>
+
+      {/* SETTINGS SCREEN */}
+      {screen === "settings" && (
+        <RPSFullScreen title="Settings" onBack={() => setScreen(null)}>
+          <button onClick={() => fileRef.current?.click()} style={RPS.photoRow}>
+            <span style={{ fontSize: 15 }}>Profile</span>
+            <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              {uploading ? <Loader2 size={20} />
+                : room.roomAvatar?.startsWith("http")
+                  ? <img src={room.roomAvatar} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover" }} />
+                  : <span style={{ fontSize: 28 }}>{room.coverEmoji || "🎵"}</span>}
+              <ChevronRight size={14} color="#6b7280" />
+            </span>
+          </button>
+          <input ref={fileRef} type="file" accept="image/*" onChange={handlePhoto} style={{ display: "none" }} />
+
+          <div style={RPS.card}>
+            <RPSRow label="Room name" value={room.name} onClick={() => canEdit && setInputModal({
+              title: "Room name", value: room.name,
+              onSubmit: async (v) => { if (v) await update({ name: v }, "Room name updated"); },
+            })} />
+            <RPSRow label="Announcement" onClick={() => canEdit && setInputModal({
+              title: "Announcement", value: room.announcement || "",
+              onSubmit: async (v) => await update({ announcement: v }, "Announcement updated"),
+            })} />
+            <RPSRow label="Theme" onClick={() => canEdit && setScreen("theme")} />
+            <RPSRow label="Mic Count" value={String(room.maxMics || 20)} onClick={() => canEdit && setMicOpen(true)} />
+            <RPSRow label="Mic permission" value={micPermLabel} onClick={() => canEdit && cycleMicPerm()} />
+            <RPSRow label="Country" value={room.country || "Global"} onClick={() => canEdit && setScreen("country")} />
+            <RPSRow label="Blocked list" value={String((room.bannedUsers || []).length)} onClick={() => setScreen("blocked")} />
+          </div>
+        </RPSFullScreen>
+      )}
+
+      {/* THEME SCREEN */}
+      {screen === "theme" && (
+        <RPSFullScreen title="Room Theme" onBack={() => setScreen("settings")}>
+          <div style={{ padding: 16 }}>
+            <p style={{ fontSize: 13, color: "#9ca3af", marginBottom: 20 }}>Choose your room theme</p>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+              {ROOM_THEMES.map((t: any) => {
+                const sel = (room.theme || "galaxy") === t.id;
+                return (
+                  <button key={t.id} onClick={() => update({ theme: t.id }, `${t.name} theme applied`)}
+                    style={{
+                      background: "#2c2c2e",
+                      border: `2px solid ${sel ? "#fbbf24" : "transparent"}`,
+                      borderRadius: 16, padding: 12, cursor: "pointer",
+                      color: "white", textAlign: "left",
+                    }}>
+                    <div style={{
+                      height: 75, borderRadius: 12, marginBottom: 9,
+                      background: t.imageUrl ? `url(${t.imageUrl}) center/cover` : t.preview || "#333",
+                    }} />
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 14 }}>
+                      <span>{t.name}</span>
+                      {sel ? <CheckCircle2 size={16} color="#fbbf24" /> : <Circle size={16} color="#6b7280" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </RPSFullScreen>
+      )}
+
+      {/* BLOCKED SCREEN */}
+      {screen === "blocked" && (
+        <RPSFullScreen title="Blocked list" onBack={() => setScreen("settings")}>
+          <div style={{ padding: 16 }}>
+            <p style={{ fontSize: 12, color: "#9ca3af", marginBottom: 16 }}>Banned members appear here.</p>
+            {(room.bannedUsers || []).length === 0 ? (
+              <div style={{ textAlign: "center", padding: "60px 0", color: "#9ca3af" }}>
+                <UserX size={40} style={{ margin: "0 auto 16px" }} />
+                <p style={{ fontSize: 14, margin: 0 }}>No blocked members</p>
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {(room.bannedUsers || []).map(uid => (
+                  <div key={uid} style={{ ...RPS.card, padding: 16, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 500 }}>Member ID</div>
+                      <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 4, fontFamily: "monospace" }}>
+                        {uid.slice(0, 18)}...
+                      </div>
+                    </div>
+                    {isOwner && (
+                      <button onClick={() => { unbanUser(room.id, uid); showToast("Member unbanned"); }}
+                        style={{
+                          background: "#059669", color: "white", border: "none",
+                          padding: "8px 16px", borderRadius: 8, fontSize: 12,
+                          fontWeight: 600, cursor: "pointer",
+                        }}>
+                        Restore
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </RPSFullScreen>
+      )}
+
+      {/* COUNTRY SCREEN */}
+      {screen === "country" && (
+        <RPSFullScreen title="Country" onBack={() => setScreen("settings")}>
+          <div style={{ padding: 16, display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
+            {["Global", "India", "Pakistan", "Bangladesh", "USA", "UK", "UAE", "Saudi Arabia", "Indonesia", "Turkey", "Egypt", "Nigeria"].map(c => (
+              <button key={c}
+                onClick={() => { update({ country: c }, "Country updated"); setScreen("settings"); }}
+                style={{
+                  padding: "12px 14px", borderRadius: 12, fontSize: 13, fontWeight: 600,
+                  border: (room.country || "Global") === c ? "1.5px solid #fbbf24" : "1px solid rgba(255,255,255,0.08)",
+                  background: (room.country || "Global") === c ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.03)",
+                  color: (room.country || "Global") === c ? "#fbbf24" : "#fff",
+                  cursor: "pointer",
+                }}>{c}</button>
+            ))}
+          </div>
+        </RPSFullScreen>
+      )}
+
+      {/* MIC PICKER */}
+      {micOpen && (
+        <div onClick={e => { if (e.target === e.currentTarget) setMicOpen(false); }}
+          style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.7)" }}>
+          <div style={{
+            position: "absolute", bottom: 0, left: "50%", transform: "translateX(-50%)",
+            width: "100%", maxWidth: 430, background: "#252526",
+            borderRadius: "22px 22px 0 0", padding: 20, color: "white",
+          }}>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
+              <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.3)" }} />
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 18 }}>Mic Count</h3>
+              <button onClick={() => setMicOpen(false)} style={RPS.iconBtn}><X size={16} /></button>
+            </div>
+            <p style={{ fontSize: 12, color: "#9ca3af", marginBottom: 16 }}>Select mic seats</p>
+            {[10, 15, 20].map(n => {
+              const sel = (room.maxMics || 20) === n;
+              return (
+                <button key={n} onClick={() => pickMicCount(n)} style={{
+                  width: "100%", background: "#3a3a3c", border: "none",
+                  borderRadius: 12, padding: 16, marginBottom: 8,
+                  display: "flex", justifyContent: "space-between", alignItems: "center",
+                  color: "white", cursor: "pointer", fontSize: 15,
+                }}>
+                  <span>{n} Mics</span>
+                  {sel ? <CheckCircle2 size={18} color="#fbbf24" /> : <Circle size={18} color="#9ca3af" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* INPUT MODAL */}
+      {inputModal && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 95, background: "rgba(0,0,0,0.7)",
+          display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
+        }}>
+          <div style={{ width: "100%", maxWidth: 340, background: "#2c2c2e", borderRadius: 16, padding: 20, color: "white" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>{inputModal.title}</h3>
+            <input autoFocus value={inputModal.value}
+              onChange={e => setInputModal({ ...inputModal, value: e.target.value })}
+              style={RPS.input} />
+            <div style={{ display: "flex", gap: 12, marginTop: 20 }}>
+              <button onClick={() => setInputModal(null)}
+                style={{ ...RPS.secondaryBtn, flex: 1 }}>Cancel</button>
+              <button onClick={async () => {
+                await inputModal.onSubmit(inputModal.value.trim());
+                setInputModal(null);
+              }} style={{ ...RPS.primaryBtn, flex: 1 }}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ─── Profile Sheet helpers ─── */
+
+function RPSFullScreen({ title, onBack, children }: { title: string; onBack: () => void; children: React.ReactNode }) {
+  return (
+    <div style={{
+      position: "fixed", top: 0, bottom: 0, left: "50%", transform: "translateX(-50%)",
+      width: "100%", maxWidth: 430, background: "#1c1c1e", zIndex: 70,
+      display: "flex", flexDirection: "column", color: "white",
+    }}>
+      <div style={{
+        position: "relative", display: "flex", alignItems: "center", justifyContent: "center",
+        padding: "14px 16px", borderBottom: "1px solid rgba(255,255,255,0.06)",
+      }}>
+        <button onClick={onBack} style={{ ...RPS.iconBtn, position: "absolute", left: 16 }}>
+          <ArrowLeft size={20} />
+        </button>
+        <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>{title}</h2>
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 12, padding: 12 }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function RPSRow({ label, value, onClick }: { label: string; value?: string; onClick?: () => void }) {
+  return (
+    <button onClick={onClick} disabled={!onClick} style={{
+      width: "100%", padding: 16, display: "flex", justifyContent: "space-between",
+      alignItems: "center", background: "transparent", border: "none", color: "white",
+      borderBottom: "1px solid rgba(255,255,255,0.06)",
+      cursor: onClick ? "pointer" : "default", fontSize: 15, textAlign: "left",
+    }}>
+      <span>{label}</span>
+      <span style={{ display: "flex", alignItems: "center", gap: 8, color: "#9ca3af", fontSize: 14 }}>
+        {value && <span>{value}</span>}
+        {onClick && <ChevronRight size={14} color="#6b7280" />}
+      </span>
+    </button>
+  );
+}
+
+function RPSSection({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 500 }}>
+        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fbbf24" }} />
+        {title}
+      </div>
+      <div style={{ marginTop: 12, paddingLeft: 14 }}>{children}</div>
+    </div>
+  );
+}
+
+function RPSMemberRow({ m, crown }: { m: any; crown?: boolean }) {
+  const id = m.uid || "";
+  const name = m.name || "Member";
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+      <div style={{
+        width: 44, height: 44, borderRadius: "50%",
+        background: "linear-gradient(135deg,#1d4ed8,#6d28d9)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        overflow: "hidden", fontWeight: 700,
+      }}>
+        {m.avatar?.startsWith("http")
+          ? <img src={m.avatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          : name.slice(0, 2).toUpperCase()}
+      </div>
+      <div>
+        <div style={{ fontSize: 14, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
+          {crown && <Crown size={14} color="#fbbf24" />}
+          {name}
+        </div>
+        <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>ID: {id.slice(0, 8)}</div>
+      </div>
+    </div>
+  );
+}
+
+function RPSEmpty({ text }: { text: string }) {
+  return <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 10 }}>{text}</div>;
+}
+
+const RPS = {
+  backdrop: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 40 } as React.CSSProperties,
+  sheet: {
+    position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
+    width: "100%", maxWidth: 430, height: "78%",
+    background: "#252526", borderTopLeftRadius: 22, borderTopRightRadius: 22,
+    zIndex: 50, display: "flex", flexDirection: "column",
+    borderTop: "1px solid rgba(255,255,255,0.1)", color: "white",
+  } as React.CSSProperties,
+  card: { background: "#2c2c2e", borderRadius: 16, overflow: "hidden" } as React.CSSProperties,
+  iconBtn: {
+    width: 36, height: 36, borderRadius: 10,
+    background: "rgba(255,255,255,0.06)", border: "none",
+    color: "white", cursor: "pointer",
+    display: "flex", alignItems: "center", justifyContent: "center",
+  } as React.CSSProperties,
+  avatarBox: {
+    width: 64, height: 64, borderRadius: 14,
+    background: "linear-gradient(135deg,#1e3a8a,#4c1d95)",
+    border: "1px solid rgba(56,189,248,0.4)",
+    overflow: "hidden", display: "flex", alignItems: "center",
+    justifyContent: "center", flexShrink: 0,
+  } as React.CSSProperties,
+  text: { fontSize: 14, color: "#d1d5db", margin: 0 } as React.CSSProperties,
+  input: {
+    width: "100%", marginTop: 8, padding: 14, borderRadius: 12,
+    background: "#414144", color: "white", outline: "none",
+    border: "1px solid rgba(255,255,255,0.1)", fontSize: 14,
+  } as React.CSSProperties,
+  primaryBtn: {
+    width: "100%", padding: 14, borderRadius: 12,
+    background: "#f59e0b", color: "black", fontWeight: 600,
+    border: "none", cursor: "pointer", fontSize: 15,
+  } as React.CSSProperties,
+  secondaryBtn: {
+    width: "100%", padding: 14, borderRadius: 12,
+    background: "#414144", color: "white", border: "none",
+    cursor: "pointer", fontSize: 15,
+  } as React.CSSProperties,
+  photoRow: {
+    background: "#2c2c2e", borderRadius: 16, padding: 16,
+    display: "flex", justifyContent: "space-between", alignItems: "center",
+    color: "white", cursor: "pointer", border: "none", width: "100%",
+  } as React.CSSProperties,
+};
