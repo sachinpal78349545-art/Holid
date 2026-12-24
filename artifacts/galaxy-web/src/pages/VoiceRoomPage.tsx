@@ -1,4 +1,4 @@
-// VoiceRoomPage.tsx – Single File (Compact Seat Grid + Popup BottomBar Hide + Gift Target/All + Numeric ID)
+// artifacts/galaxy-web/src/pages/VoiceRoomPage.tsx
 import React, { useState, useEffect, useRef } from "react";
 import { uploadWithAppCheck, db } from "../lib/firebase";
 import { getStoreItem, STORE_ITEMS } from "../lib/storeService";
@@ -33,6 +33,7 @@ import {
   CheckCircle2, Circle, UserX, Crown, Loader2,
 } from "lucide-react";
 
+// ✅ Correct paths (GiftPanel & giftTypes are in components/gifts)
 import RoomHeader from "../components/room/RoomHeader";
 import { useGiftAnimations, GiftVisuals } from "../components/room/Gift";
 import { EmojiButton, EmojiPicker } from "../components/room/Emoji";
@@ -120,7 +121,7 @@ export default function VoiceRoomPage({
   const [toast, setToast] = useState<string | null>(null);
   const [toastTimerId, setToastTimerId] = useState<any>(null);
 
-  // 🆕 Global keyboard/input open state to hide bottom icons everywhere
+  // Global state to hide bottom icons when chat/emoji open
   const [chatInputOpen, setChatInputOpen] = useState(false);
   const [emojiOpenGlobal, setEmojiOpenGlobal] = useState(false);
 
@@ -449,7 +450,6 @@ export default function VoiceRoomPage({
     }).catch(console.error);
   };
 
-  // ✅ Gift with target user or "all"
   const handleGift = async (
     gift: LiveGift,
     combo: number,
@@ -493,9 +493,10 @@ export default function VoiceRoomPage({
       emoji: gift.emoji || "🎁",
       name: gift.name,
       url: (gift as any).url || "",
+      soundUrl: (gift as any).soundUrl || "",
+      animationType: (gift as any).animationType || "float",
     };
 
-    // Trigger flying gift to target DP or ALL DPs
     giftAnim.triggerGift(giftObj, combo, recipientName, targetUid);
 
     const comboLabel = combo > 1 ? ` x${combo}` : "";
@@ -684,7 +685,6 @@ export default function VoiceRoomPage({
     return (ro[a.role] || 2) - (ro[b.role] || 2);
   });
 
-  // Recipients for GiftPanel (All + seated users + host fallback)
   const giftRecipients = safeSeats
     .filter((s) => s.userId)
     .map((s) => ({
@@ -692,17 +692,13 @@ export default function VoiceRoomPage({
       name: s.username || "User",
       avatar: s.avatar || undefined,
     }));
-  if (
-    room?.hostId &&
-    !giftRecipients.some((r) => r.uid === room.hostId)
-  ) {
+  if (room?.hostId && !giftRecipients.some((r) => r.uid === room.hostId)) {
     giftRecipients.unshift({
       uid: room.hostId,
       name: room.host || "Host",
     });
   }
 
-  // 🆕 Hide bottom icons when any popup / input / emoji / sheet / keyboard is open
   const anyPopupOpen =
     chatInputOpen ||
     emojiOpenGlobal ||
@@ -713,14 +709,10 @@ export default function VoiceRoomPage({
     roomToolsOpen ||
     showUsersPanel ||
     showCloseMenu ||
-    showReportModal ||
+    showReportModal !== null ||
     showLeaderboard ||
     showGameHub ||
-    activeGame !== null ||
-    passwordRequired();
-  function passwordRequired() {
-    return false;
-  }
+    activeGame !== null;
 
   const bottomBarHidden = anyPopupOpen;
 
@@ -863,7 +855,6 @@ export default function VoiceRoomPage({
           onWalletClick={() => showToast(`🪙 Coins: ${user.coins?.toLocaleString?.() || 0}`)}
         />
 
-        {/* COMPACT SEAT GRID — uniform size, moved up, crown absolute */}
         <SeatGridInline
           room={room}
           userUid={user.uid}
@@ -896,7 +887,6 @@ export default function VoiceRoomPage({
                 return;
               }
               if (seat.userId) {
-                // 🆕 Clicking occupied seat's DP opens profile sheet (from where Send Gift can target this user)
                 setProfileSheetSeat(i);
                 return;
               }
@@ -942,7 +932,6 @@ export default function VoiceRoomPage({
           userId={user.uid}
           msgEndRef={msgEnd}
           announcement={room.announcement || "Welcome to join my party!"}
-          inputOpen={chatInputOpen}
           bottomHidden={bottomBarHidden}
           onUserClick={(uid) => {
             const idx = safeSeats.findIndex((s) => s.userId === uid);
@@ -951,7 +940,6 @@ export default function VoiceRoomPage({
           onClapClick={() => handleReaction("👏")}
         />
 
-        {/* Bottom bar hidden when keyboard / input / emoji / any popup is open */}
         {!bottomBarHidden && (
           <BottomBarInline
             room={room}
@@ -976,7 +964,6 @@ export default function VoiceRoomPage({
           />
         )}
 
-        {/* ✅ GiftPanel with 6-col grid, formatted coins, All + individual target */}
         {showGiftPanel && (
           <GiftPanel
             userCoins={user.coins || 0}
@@ -990,7 +977,6 @@ export default function VoiceRoomPage({
           />
         )}
 
-        {/* SEAT ACTION SHEET */}
         {seatActionIdx !== null && (() => {
           const idx = seatActionIdx;
           const seat = safeSeats[idx];
@@ -1122,7 +1108,6 @@ export default function VoiceRoomPage({
           );
         })()}
 
-        {/* ROOM TOOLS SHEET */}
         {roomToolsOpen && (
           <div
             onClick={() => setRoomToolsOpen(false)}
@@ -1155,7 +1140,6 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* USER PROFILE SHEET (from clicking DP / seat) */}
         {profileSheetSeat !== null && safeSeats[profileSheetSeat] && (
           <UserProfileSheetInline
             seatIndex={profileSheetSeat}
@@ -1217,7 +1201,6 @@ export default function VoiceRoomPage({
           />
         )}
 
-        {/* GAMES */}
         {showGameHub && (
           <GameHub
             hasControl={hasControl}
@@ -1231,7 +1214,6 @@ export default function VoiceRoomPage({
         {activeGame === "tod" && <TruthDareWheel roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} roomUsers={roomUsers.map((u) => ({ uid: u.uid, name: u.name }))} onClose={() => setActiveGame(null)} />}
         {activeGame === "snake" && <SnakeLadders roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} onClose={() => setActiveGame(null)} />}
 
-        {/* ROOM PROFILE SHEET */}
         {showProfileSheet && (
           <RoomProfileSheetInline
             room={room}
@@ -1241,7 +1223,6 @@ export default function VoiceRoomPage({
           />
         )}
 
-        {/* USERS PANEL */}
         {showUsersPanel && (
           <Overlay onClose={() => { setShowUsersPanel(false); setSelectedUserUid(null); }}>
             <div
@@ -1288,7 +1269,6 @@ export default function VoiceRoomPage({
           </Overlay>
         )}
 
-        {/* CLOSE MENU */}
         {showCloseMenu && (
           <Overlay onClose={() => setShowCloseMenu(false)}>
             <div style={{ width: 300, padding: 26, background: "#140c28", borderRadius: 20, textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
@@ -1302,7 +1282,6 @@ export default function VoiceRoomPage({
           </Overlay>
         )}
 
-        {/* GLOBAL TOAST */}
         {toast && (
           <div style={{
             position: "fixed", top: 24, left: "50%", transform: "translateX(-50%)",
@@ -1350,7 +1329,6 @@ function SeatGridInline({
   const seatCount = rawCount >= 20 ? 20 : rawCount >= 15 ? 15 : 10;
   const seatsArray = Array.isArray(room.seats) ? room.seats : [];
 
-  // Uniform compact size for ALL (10/15/20) so bottom rows shift UP & chat gets space
   const SEAT_SIZE = "min(12.5vw, 48px)";
 
   return (
@@ -1451,7 +1429,6 @@ function SeatGridInline({
                   display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none",
                 }}>🔇</span>
               )}
-              {/* Absolute badges — do NOT push seat down */}
               {occupied && role === "owner" && (
                 <span style={{
                   position: "absolute", bottom: -3, left: "50%", transform: "translateX(-50%)",
@@ -1494,7 +1471,7 @@ function SeatGridInline({
 function ChatSectionInline({
   messages, msgEndRef, announcement = "Welcome to join my party!",
   onUserClick = () => {}, onClapClick = () => {},
-  inputOpen = false, bottomHidden = false,
+  bottomHidden = false,
 }: {
   messages: RoomMessage[];
   userId: string;
@@ -1533,7 +1510,6 @@ function ChatSectionInline({
         flexDirection: "column",
         gap: 4,
         padding: "2px 12px 6px",
-        // When keyboard open, lift above keyboard
         marginBottom: keyboardHeight > 0 ? keyboardHeight + 6 : bottomHidden ? 8 : 68,
         overflow: "hidden",
         transition: "margin-bottom 0.15s ease",
@@ -1649,7 +1625,7 @@ function ChatSectionInline({
   );
 }
 
-/* ─── Bottom Bar (Hides icons when input/emoji open or keyboard up) ─── */
+/* ─── Bottom Bar ─── */
 function BottomBarInline({
   inputText, setInputText, isMuted, isSpeakerOff, isOnSeat,
   onSendChat, onSendEmoji, onOpenGiftPanel,
@@ -1721,7 +1697,6 @@ function BottomBarInline({
         />
       )}
 
-      {/* Chat input bar — sits cleanly above keyboard or bottom bar */}
       {inputOpen && (
         <div
           style={{
@@ -1789,7 +1764,6 @@ function BottomBarInline({
         </div>
       )}
 
-      {/* Hide bottom icon row when input or emoji or keyboard is open */}
       {!inputOpen && !showEmoji && keyboardHeight === 0 && (
         <div
           style={{
@@ -1868,7 +1842,7 @@ function BottomBarInline({
   );
 }
 
-/* ─── User Profile Sheet (DP click) ─── */
+/* ─── User Profile Sheet ─── */
 function UserProfileSheetInline({
   seatIndex, seat, viewerRole, isFollowing, onClose, onFollow, onUnfollow,
   onChat, onGift, onInvite, onKick, onToggleMute, onMakeAdmin,
@@ -1955,7 +1929,7 @@ function SheetBtn({ label, onClick, danger }: { label: string; onClick: () => vo
   );
 }
 
-/* ─── Room Profile Sheet (Numeric ID fixed in Owner row) ─── */
+/* ─── Room Profile Sheet ─── */
 function RoomProfileSheetInline({
   room, user, onClose, showToast,
 }: {
@@ -2401,7 +2375,6 @@ function RPSSection({ title, children }: { title: string; children?: React.React
   );
 }
 
-/* 🆕 RPSMemberRow: shows numeric room ID for owner instead of random uid text */
 function RPSMemberRow({
   m, crown, numericId,
 }: {
