@@ -1,4 +1,4 @@
-// VoiceRoomPage.tsx – Single File (Header/Gift/Emoji extracted + Seat fixes)
+// VoiceRoomPage.tsx – Single File (Compact Seat Grid + Popup BottomBar Hide + Gift Target/All + Numeric ID)
 import React, { useState, useEffect, useRef } from "react";
 import { uploadWithAppCheck, db } from "../lib/firebase";
 import { getStoreItem, STORE_ITEMS } from "../lib/storeService";
@@ -34,8 +34,10 @@ import {
 } from "lucide-react";
 
 import RoomHeader from "../components/room/RoomHeader";
-import { useGiftAnimations, GiftVisuals, GiftPanel, GiftItem } from "../components/room/Gift";
+import { useGiftAnimations, GiftVisuals } from "../components/room/Gift";
 import { EmojiButton, EmojiPicker } from "../components/room/Emoji";
+import GiftPanel from "../components/room/GiftPanel";
+import type { LiveGift } from "../components/room/giftTypes";
 
 export function cleanName(name: string | undefined): string {
   if (!name) return "User";
@@ -66,6 +68,12 @@ function isValidImgUrl(val: any): boolean {
   return s.startsWith("http") || s.startsWith("/") || s.startsWith("data:");
 }
 
+function getRoomNumericId(room: Room): string {
+  const id = room.id || "";
+  if (id.startsWith("room_")) return id.slice(5, 14);
+  return id.slice(0, 12);
+}
+
 interface Props {
   roomId: string;
   user: UserProfile;
@@ -82,9 +90,7 @@ export default function VoiceRoomPage({
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [isMuted, setIsMuted] = useState(true);
   const [inputText, setInputText] = useState("");
-  const [elapsed, setElapsed] = useState("0:00");
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [lbPeriod, setLbPeriod] = useState<LeaderboardPeriod>("daily");
   const [lbEntries, setLbEntries] = useState<LeaderboardEntry[]>([]);
   const [speakingUids, setSpeakingUids] = useState<Set<number>>(new Set());
   const [showCloseMenu, setShowCloseMenu] = useState(false);
@@ -94,6 +100,7 @@ export default function VoiceRoomPage({
   const [profileSheetSeat, setProfileSheetSeat] = useState<number | null>(null);
   const [showProfileSheet, setShowProfileSheet] = useState(false);
   const [showGiftPanel, setShowGiftPanel] = useState(false);
+  const [giftTargetUid, setGiftTargetUid] = useState<string | "all" | undefined>(undefined);
   const [showReportModal, setShowReportModal] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState("");
   const [showGameHub, setShowGameHub] = useState(false);
@@ -104,10 +111,8 @@ export default function VoiceRoomPage({
   const [pkBattle, setPkBattle] = useState<PKBattle | null>(null);
   const [pkInvites, setPkInvites] = useState<PKInvite[]>([]);
   const [pkTimer, setPkTimer] = useState("");
-  const [roomThemes, setRoomThemes] = useState<any[]>([]);
   const [backgroundValue, setBackgroundValue] = useState<string | null>(null);
   const [backgroundReady, setBackgroundReady] = useState(false);
-  const [inboxNotifs, setInboxNotifs] = useState<Notification[]>([]);
 
   const [seatActionIdx, setSeatActionIdx] = useState<number | null>(null);
   const [roomToolsOpen, setRoomToolsOpen] = useState(false);
@@ -115,11 +120,14 @@ export default function VoiceRoomPage({
   const [toast, setToast] = useState<string | null>(null);
   const [toastTimerId, setToastTimerId] = useState<any>(null);
 
+  // 🆕 Global keyboard/input open state to hide bottom icons everywhere
+  const [chatInputOpen, setChatInputOpen] = useState(false);
+  const [emojiOpenGlobal, setEmojiOpenGlobal] = useState(false);
+
   const giftAnim = useGiftAnimations(user.uid);
 
   const msgEnd = useRef<HTMLDivElement>(null);
   const roomContainerRef = useRef<HTMLDivElement>(null);
-  const { showToast: ctxToast } = useToast();
   const joinedRef = useRef(false);
   const voiceInitRef = useRef(false);
   const presenceCleanupRef = useRef<(() => void) | null>(null);
@@ -143,17 +151,11 @@ export default function VoiceRoomPage({
       const snap = await get(dbRef(db, "appConfig/themes"));
       if (snap.exists()) {
         const data = snap.val();
-        const themes = Object.values(data).filter((t: any) => t.enabled !== false);
-        setRoomThemes(themes);
-        return themes;
+        return Object.values(data).filter((t: any) => t.enabled !== false);
       }
-      const fallback = STORE_ITEMS.filter((i) => i.category === "theme");
-      setRoomThemes(fallback);
-      return fallback;
+      return STORE_ITEMS.filter((i) => i.category === "theme");
     } catch {
-      const fallback = STORE_ITEMS.filter((i) => i.category === "theme");
-      setRoomThemes(fallback);
-      return fallback;
+      return STORE_ITEMS.filter((i) => i.category === "theme");
     }
   };
 
@@ -358,23 +360,6 @@ export default function VoiceRoomPage({
   };
 
   useEffect(() => {
-    if (!room) return;
-    const t = setInterval(() => {
-      const diff = Date.now() - room.createdAt;
-      const mins = Math.floor(diff / 60000);
-      const hrs = Math.floor(mins / 60);
-      if (hrs > 0)
-        setElapsed(
-          `${hrs}:${String(mins % 60).padStart(2, "0")}:${String(
-            Math.floor((diff / 1000) % 60)
-          ).padStart(2, "0")}`
-        );
-      else setElapsed(`${mins}:${String(Math.floor((diff / 1000) % 60)).padStart(2, "0")}`);
-    }, 1000);
-    return () => clearInterval(t);
-  }, [room?.createdAt]);
-
-  useEffect(() => {
     if (!room || voiceService.joined) return;
     const t = setInterval(() => {
       setSpeakingUids((prev) => {
@@ -437,24 +422,8 @@ export default function VoiceRoomPage({
   const hasControl = room
     ? isOwnerOrAdmin(room, user.uid) || userIsOfficial || userIsSuperAdmin
     : false;
-  const myRole = room
-    ? userIsSuperAdmin
-      ? ("owner" as const)
-      : getUserRole(room, user.uid)
-    : "user";
   const liveCount = room ? Object.keys(room.roomUsers || {}).length || room.listeners : 0;
   const isFollowingRoom = !!(room?.roomFollowers && (room.roomFollowers as any)[user.uid]);
-
-  useEffect(() => subscribeNotifications(user.uid, setInboxNotifs), [user.uid]);
-
-  const initialGameLaunched = useRef(false);
-  useEffect(() => {
-    if (!room?.initialGame || initialGameLaunched.current) return;
-    if (room.hostId === user.uid) {
-      initialGameLaunched.current = true;
-      setActiveGame(room.initialGame);
-    }
-  }, [room?.initialGame, room?.hostId, user.uid]);
 
   const sendChat = async () => {
     const text = inputText.trim();
@@ -472,7 +441,6 @@ export default function VoiceRoomPage({
     }
   };
 
-  // Emoji reaction: floats on user's seat + posts to chat
   const sendEmojiMsg = async (e: string) => {
     giftAnim.spawnFloatAtSeat(e);
     await sendRoomMessage(roomId, {
@@ -481,40 +449,85 @@ export default function VoiceRoomPage({
     }).catch(console.error);
   };
 
-  const handleGift = async (gift: GiftItem, combo = 1) => {
+  // ✅ Gift with target user or "all"
+  const handleGift = async (
+    gift: LiveGift,
+    combo: number,
+    targetUid: string | "all" = "all"
+  ) => {
     if (!room) return;
     const totalCost = gift.cost * combo;
-    const hostSeat = (room.seats || []).find((s) => s.userId && s.userId !== user.uid);
-    const recipientId = hostSeat?.userId || room.hostId;
-    const recipientName = hostSeat?.username || room.host;
+    const seats = room.seats || [];
+    const occupiedSeats = seats.filter((s) => s.userId);
 
-    const success = await sendGift(user.uid, user, recipientId, gift.emoji, totalCost);
+    let recipientId = room.hostId;
+    let recipientName = room.host;
+
+    if (targetUid === "all") {
+      recipientId = "all";
+      recipientName = "Everyone";
+    } else {
+      const targetSeat = occupiedSeats.find((s) => s.userId === targetUid);
+      if (targetSeat) {
+        recipientId = targetSeat.userId!;
+        recipientName = targetSeat.username || "User";
+      } else if (room.roomUsers?.[targetUid]) {
+        recipientId = targetUid;
+        recipientName = room.roomUsers[targetUid].name || "User";
+      }
+    }
+
+    const success = await sendGift(
+      user.uid,
+      user,
+      targetUid === "all" ? room.hostId : recipientId,
+      gift.emoji || "🎁",
+      totalCost
+    );
     if (!success) {
       showToast(`Not enough coins! Need ${totalCost}`);
       return;
     }
 
-    giftAnim.triggerGift(gift, combo, recipientName);
+    const giftObj = {
+      emoji: gift.emoji || "🎁",
+      name: gift.name,
+      url: (gift as any).url || "",
+    };
+
+    // Trigger flying gift to target DP or ALL DPs
+    giftAnim.triggerGift(giftObj, combo, recipientName, targetUid);
 
     const comboLabel = combo > 1 ? ` x${combo}` : "";
-    showToast(`Sent ${gift.emoji} ${gift.name}${comboLabel} to ${recipientName}`);
+    showToast(`Sent ${giftObj.emoji} ${gift.name}${comboLabel} to ${recipientName}`);
 
-    recordGift({
-      senderId: user.uid, senderName: user.name, senderAvatar: user.avatar,
-      receiverId: recipientId, receiverName: recipientName,
-      receiverAvatar: hostSeat?.avatar || "\u{1F3A4}",
-      giftEmoji: gift.emoji, coins: totalCost, timestamp: Date.now(),
-    }).catch(console.error);
+    if (targetUid !== "all") {
+      recordGift({
+        senderId: user.uid, senderName: user.name, senderAvatar: user.avatar,
+        receiverId: recipientId, receiverName: recipientName,
+        receiverAvatar: "\u{1F3A4}",
+        giftEmoji: giftObj.emoji, coins: totalCost, timestamp: Date.now(),
+      }).catch(console.error);
 
-    sendNotification(recipientId, {
-      type: "gift", title: "Gift Received!",
-      body: `${user.name} sent you ${gift.emoji} ${gift.name}${comboLabel}!`,
-      icon: gift.emoji, fromUid: user.uid, fromName: user.name,
-    }).catch(console.error);
+      sendNotification(recipientId, {
+        type: "gift", title: "Gift Received!",
+        body: `${user.name} sent you ${giftObj.emoji} ${gift.name}${comboLabel}!`,
+        icon: giftObj.emoji, fromUid: user.uid, fromName: user.name,
+      }).catch(console.error);
+    } else {
+      occupiedSeats.forEach((s) => {
+        if (!s.userId || s.userId === user.uid) return;
+        sendNotification(s.userId, {
+          type: "gift", title: "Gift Received!",
+          body: `${user.name} sent ${giftObj.emoji} ${gift.name}${comboLabel} to everyone!`,
+          icon: giftObj.emoji, fromUid: user.uid, fromName: user.name,
+        }).catch(console.error);
+      });
+    }
 
     sendRoomMessage(roomId, {
       userId: user.uid, username: user.name, avatar: user.avatar,
-      text: `sent ${gift.emoji} ${gift.name}${comboLabel} to ${recipientName}`,
+      text: `sent ${giftObj.emoji} ${gift.name}${comboLabel} to ${recipientName}`,
       type: "gift",
     }).catch(console.error);
   };
@@ -540,16 +553,8 @@ export default function VoiceRoomPage({
     const uname = ru?.name || "User";
     try {
       const ok = await joinSeat(roomId, seatIdx, uid, uname, ru?.avatar || "\u{1F464}");
-      if (!ok) {
-        showToast("Seat not available");
-        return;
-      }
+      if (!ok) { showToast("Seat not available"); return; }
       showToast(`${uname} invited to seat ${seatIdx + 1}`);
-      sendRoomMessage(roomId, {
-        userId: "system", username: "System", avatar: "\u{1F3A4}",
-        text: `${cleanName(uname)} was invited to seat ${seatIdx + 1}`,
-        type: "system",
-      }).catch(console.error);
     } catch {
       showToast("Failed to invite");
     }
@@ -563,24 +568,11 @@ export default function VoiceRoomPage({
       await raiseHand(roomId, mySeat, raised);
       showToast(raised ? "Hand raised! \u270B" : "Hand lowered");
     } else {
-      if (room.micPermission === "admin_only" && !hasControl) {
-        showToast("Only owner/admins can take seats");
-        return;
-      }
       const maxMics = room.maxMics || 20;
       const emptySeat = (room.seats || []).findIndex(
         (s, i) => i < maxMics && !s.userId && !s.isLocked
       );
       if (emptySeat >= 0) {
-        if (room.micPermission === "request" && !hasControl) {
-          showToast("Mic request sent to owner/admin");
-          sendRoomMessage(roomId, {
-            userId: "system", username: "System", avatar: "\u270B",
-            text: `${cleanName(user.name)} is requesting to speak`,
-            type: "system",
-          }).catch(console.error);
-          return;
-        }
         const ok = await joinSeat(roomId, emptySeat, user.uid, user.name, user.avatar);
         if (ok) {
           showToast("Joined seat! Enabling mic...");
@@ -599,34 +591,18 @@ export default function VoiceRoomPage({
         if (seatUserId === user.uid) await disableMicForSeat();
         await kickFromSeat(roomId, seatIdx);
         showToast(`${seatUser} removed from seat`);
-        sendRoomMessage(roomId, {
-          userId: "system", username: "System", avatar: "\u{1F6AB}",
-          text: `${seatUser} was removed from seat`, type: "system",
-        }).catch(console.error);
       } else if (action === "mute") {
         await muteUserSeat(roomId, seatIdx);
         showToast("User muted");
-      } else if (action === "unmute") {
-        await toggleMuteSeat(roomId, seatIdx, false);
-        showToast("User unmuted");
       } else if (action === "lock") {
         await toggleLockSeat(roomId, seatIdx, !room.seats[seatIdx].isLocked);
         showToast(room.seats[seatIdx].isLocked ? "Seat unlocked" : "Seat locked");
-      } else if (action === "cohost") {
-        const isCo = room.seats[seatIdx].isCoHost;
-        await setCoHost(roomId, seatIdx, !isCo);
-        showToast(isCo ? "Co-host removed" : "Co-host assigned!");
       } else if (action === "admin") {
         const uid = room.seats[seatIdx].userId;
         if (uid) {
           const isAdm = (room.adminIds || []).includes(uid);
-          if (isAdm) {
-            await removeAdmin(roomId, uid);
-            showToast("Admin removed");
-          } else {
-            await setAdmin(roomId, uid);
-            showToast("Admin assigned!");
-          }
+          if (isAdm) { await removeAdmin(roomId, uid); showToast("Admin removed"); }
+          else { await setAdmin(roomId, uid); showToast("Admin assigned!"); }
         }
       }
     } catch {
@@ -642,10 +618,6 @@ export default function VoiceRoomPage({
       if (action === "make_admin") {
         await setAdmin(roomId, uid);
         showToast(`${uname} is now an Admin`);
-        sendRoomMessage(roomId, {
-          userId: "system", username: "System", avatar: "\u{1F6E1}\uFE0F",
-          text: `${cleanName(uname)} was promoted to Admin`, type: "system",
-        }).catch(console.error);
       } else if (action === "remove_admin") {
         await removeAdmin(roomId, uid);
         showToast(`${uname} admin removed`);
@@ -655,12 +627,6 @@ export default function VoiceRoomPage({
       } else if (action === "ban") {
         await banUser(roomId, uid);
         showToast(`${uname} banned`);
-      } else if (action === "mute") {
-        const seatIdx = (room.seats || []).findIndex((s) => s.userId === uid);
-        if (seatIdx >= 0) {
-          await muteUserSeat(roomId, seatIdx);
-          showToast(`${uname} muted`);
-        }
       }
     } catch {
       showToast("Action failed");
@@ -669,14 +635,8 @@ export default function VoiceRoomPage({
   };
 
   const handleMicToggle = async () => {
-    if (!isOnSeat) {
-      showToast("Take a seat first to use the mic");
-      return;
-    }
-    if (!voiceService.micEnabled) {
-      await enableMicForSeat();
-      return;
-    }
+    if (!isOnSeat) { showToast("Take a seat first to use the mic"); return; }
+    if (!voiceService.micEnabled) { await enableMicForSeat(); return; }
     const newMuted = !isMuted;
     setIsMuted(newMuted);
     await voiceService.setMuted(newMuted);
@@ -691,10 +651,6 @@ export default function VoiceRoomPage({
       const mySeat = (room.seats || []).findIndex((s) => s.userId === user.uid);
       if (mySeat >= 0) await leaveSeat(roomId, mySeat).catch(console.error);
       await leaveRoom(roomId, user.uid).catch(console.error);
-      sendRoomMessage(roomId, {
-        userId: "system", username: "System", avatar: "\u{1F44B}",
-        text: `${cleanName(user.name)} left the room`, type: "leave",
-      }).catch(console.error);
     }
     onLeave();
   };
@@ -728,6 +684,46 @@ export default function VoiceRoomPage({
     return (ro[a.role] || 2) - (ro[b.role] || 2);
   });
 
+  // Recipients for GiftPanel (All + seated users + host fallback)
+  const giftRecipients = safeSeats
+    .filter((s) => s.userId)
+    .map((s) => ({
+      uid: s.userId!,
+      name: s.username || "User",
+      avatar: s.avatar || undefined,
+    }));
+  if (
+    room?.hostId &&
+    !giftRecipients.some((r) => r.uid === room.hostId)
+  ) {
+    giftRecipients.unshift({
+      uid: room.hostId,
+      name: room.host || "Host",
+    });
+  }
+
+  // 🆕 Hide bottom icons when any popup / input / emoji / sheet / keyboard is open
+  const anyPopupOpen =
+    chatInputOpen ||
+    emojiOpenGlobal ||
+    showGiftPanel ||
+    showProfileSheet ||
+    profileSheetSeat !== null ||
+    seatActionIdx !== null ||
+    roomToolsOpen ||
+    showUsersPanel ||
+    showCloseMenu ||
+    showReportModal ||
+    showLeaderboard ||
+    showGameHub ||
+    activeGame !== null ||
+    passwordRequired();
+  function passwordRequired() {
+    return false;
+  }
+
+  const bottomBarHidden = anyPopupOpen;
+
   if (!room) {
     return (
       <div
@@ -737,38 +733,9 @@ export default function VoiceRoomPage({
           alignItems: "center", justifyContent: "center", position: "relative",
         }}
       >
-        <div
-          className="room-bg"
-          style={{
-            position: "absolute", inset: 0,
-            backgroundImage: `url(${import.meta.env.BASE_URL}bg-mystical.png)`,
-            backgroundSize: "cover", backgroundPosition: "center",
-          }}
-        />
-        <div
-          className="room-bg-overlay"
-          style={{ position: "absolute", inset: 0, background: "rgba(10,6,20,0.65)" }}
-        />
-        <div
-          style={{
-            position: "relative", zIndex: 1, display: "flex",
-            flexDirection: "column", alignItems: "center", gap: 16,
-          }}
-        >
-          <div style={{ fontSize: 48, filter: "drop-shadow(0 0 16px rgba(45,212,191,0.6))" }}>
-            {"\u{1F52E}"}
-          </div>
-          <div
-            style={{
-              width: 36, height: 36, borderRadius: 18,
-              border: "3px solid rgba(45,212,191,0.15)",
-              borderTopColor: "#2DD4BF",
-              animation: "spin 0.8s linear infinite",
-            }}
-          />
-          <p style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", letterSpacing: 1 }}>
-            Entering the sanctuary...
-          </p>
+        <div className="room-bg" style={{ position: "absolute", inset: 0, backgroundImage: `url(${import.meta.env.BASE_URL}bg-mystical.png)`, backgroundSize: "cover", backgroundPosition: "center" }} />
+        <div style={{ position: "relative", zIndex: 1, color: "#fff", fontSize: 13 }}>
+          Entering the sanctuary...
         </div>
       </div>
     );
@@ -778,13 +745,30 @@ export default function VoiceRoomPage({
     <>
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes popIn { from { opacity:0; transform: scale(.85); } to { opacity:1; transform: scale(1); } }
         @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
         @keyframes flyGift {
           0% { transform: translateY(60px) scale(0.3); opacity: 0; }
           25% { transform: translateY(0px) scale(1.25); opacity: 1; }
           75% { transform: translateY(-10px) scale(1.1); opacity: 1; }
           100% { transform: translateY(-80px) scale(0.7); opacity: 0; }
+        }
+        @keyframes flyGiftToSeat {
+          0% {
+            transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.45);
+            opacity: 0;
+          }
+          20% {
+            transform: translate(-50%, -50%) translate(calc(var(--dx) * 0.65), calc(var(--dy) * 0.65)) scale(1.15);
+            opacity: 1;
+          }
+          75% {
+            transform: translate(-50%, -50%) translate(0px, 0px) scale(1);
+            opacity: 1;
+          }
+          100% {
+            transform: translate(-50%, -50%) translate(0px, -16px) scale(0.25);
+            opacity: 0;
+          }
         }
         @keyframes bannerSlide {
           0% { transform: translateX(-110%); opacity: 0; }
@@ -811,9 +795,9 @@ export default function VoiceRoomPage({
         }
         .white-sheet-item {
           width: 100%;
-          padding: 15px 16px;
+          padding: 14px 16px;
           text-align: center;
-          font-size: 16px;
+          font-size: 15px;
           color: #4a4a4a;
           font-weight: 500;
           border-bottom: 1px solid #f0f0f0;
@@ -834,20 +818,10 @@ export default function VoiceRoomPage({
             style={{
               position: "absolute", inset: 0, zIndex: 20,
               display: "flex", alignItems: "center", justifyContent: "center",
-              background: "#0a0614",
+              background: "#0a0614", color: "rgba(255,255,255,0.65)", fontSize: 13,
             }}
           >
-            <div style={{ textAlign: "center", color: "rgba(255,255,255,0.65)", fontSize: 13 }}>
-              <div
-                style={{
-                  width: 34, height: 34, margin: "0 auto 12px", borderRadius: "50%",
-                  border: "3px solid rgba(45,212,191,0.18)",
-                  borderTopColor: "#2DD4BF",
-                  animation: "spin 0.8s linear infinite",
-                }}
-              />
-              Loading room background...
-            </div>
+            Loading room background...
           </div>
         )}
 
@@ -861,14 +835,12 @@ export default function VoiceRoomPage({
               border: "1px solid rgba(167,139,250,0.5)",
               borderRadius: 16, padding: "8px 18px", color: "#fff",
               fontWeight: 700, fontSize: 13,
-              boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
             }}
           >
             👋 Welcome {welcomeAnim}!
           </div>
         )}
 
-        {/* Header with Owner/Admin Settings vs Member Follow button */}
         <RoomHeader
           room={room}
           liveCount={liveCount}
@@ -891,7 +863,7 @@ export default function VoiceRoomPage({
           onWalletClick={() => showToast(`🪙 Coins: ${user.coins?.toLocaleString?.() || 0}`)}
         />
 
-        {/* Seat Grid – fixed size for 10/15/20 + crown absolute */}
+        {/* COMPACT SEAT GRID — uniform size, moved up, crown absolute */}
         <SeatGridInline
           room={room}
           userUid={user.uid}
@@ -899,7 +871,6 @@ export default function VoiceRoomPage({
           speakingUids={speakingUids}
           voiceJoined={voiceService.joined}
           hashCode={hashCode}
-          equippedFrames={equippedFrames}
           officialUids={
             new Set(
               Object.values(room.roomUsers || {})
@@ -925,17 +896,12 @@ export default function VoiceRoomPage({
                 return;
               }
               if (seat.userId) {
-                showToast("Seat is already occupied");
+                // 🆕 Clicking occupied seat's DP opens profile sheet (from where Send Gift can target this user)
+                setProfileSheetSeat(i);
                 return;
               }
-              if (seat.isLocked) {
-                showToast("🔒 This seat is locked");
-                return;
-              }
-              if (seatMicDisabled[i]) {
-                showToast("🔇 Mic is disabled on this seat");
-                return;
-              }
+              if (seat.isLocked) { showToast("🔒 This seat is locked"); return; }
+              if (seatMicDisabled[i]) { showToast("🔇 Mic is disabled on this seat"); return; }
 
               const wasOnSeat = (room.seats || []).some((s) => s.userId === user.uid);
               if (wasOnSeat) await disableMicForSeat();
@@ -952,38 +918,20 @@ export default function VoiceRoomPage({
         />
 
         {!isOnSeat && safeSeats.every((s) => s.userId || s.isLocked) && (
-          <div
-            style={{
-              flexShrink: 0, padding: "4px 16px",
-              display: "flex", alignItems: "center", gap: 8,
-            }}
-          >
+          <div style={{ flexShrink: 0, padding: "2px 16px", display: "flex", gap: 8 }}>
             {waitlist.some((w) => w.uid === user.uid) ? (
               <button
-                style={{
-                  flex: 1, padding: "8px 0", borderRadius: 12,
-                  background: "rgba(255,255,255,0.1)", color: "#fff", fontSize: 12,
-                }}
-                onClick={async () => {
-                  await leaveWaitlist(roomId, user.uid);
-                  showToast("Left waitlist");
-                }}
+                style={{ flex: 1, padding: "6px 0", borderRadius: 10, background: "rgba(255,255,255,0.1)", color: "#fff", fontSize: 11 }}
+                onClick={async () => { await leaveWaitlist(roomId, user.uid); showToast("Left waitlist"); }}
               >
                 ⏳ Leave Queue (#{waitlist.findIndex((w) => w.uid === user.uid) + 1})
               </button>
             ) : (
               <button
-                style={{
-                  flex: 1, padding: "8px 0", borderRadius: 12,
-                  background: "linear-gradient(135deg,#6C5CE7,#a78bfa)",
-                  color: "#fff", fontSize: 12, border: "none", fontWeight: 700,
-                }}
-                onClick={async () => {
-                  const pos = await joinWaitlist(roomId, user.uid, user.name, user.avatar);
-                  showToast(`Joined queue #${pos}`);
-                }}
+                style={{ flex: 1, padding: "6px 0", borderRadius: 10, background: "linear-gradient(135deg,#6C5CE7,#a78bfa)", color: "#fff", fontSize: 11, border: "none", fontWeight: 700 }}
+                onClick={async () => { const pos = await joinWaitlist(roomId, user.uid, user.name, user.avatar); showToast(`Joined queue #${pos}`); }}
               >
-                ⏳ Join Waitlist ({waitlist.length} waiting)
+                ⏳ Join Waitlist ({waitlist.length})
               </button>
             )}
           </div>
@@ -994,6 +942,8 @@ export default function VoiceRoomPage({
           userId={user.uid}
           msgEndRef={msgEnd}
           announcement={room.announcement || "Welcome to join my party!"}
+          inputOpen={chatInputOpen}
+          bottomHidden={bottomBarHidden}
           onUserClick={(uid) => {
             const idx = safeSeats.findIndex((s) => s.userId === uid);
             if (idx >= 0) setProfileSheetSeat(idx);
@@ -1001,38 +951,46 @@ export default function VoiceRoomPage({
           onClapClick={() => handleReaction("👏")}
         />
 
-        <BottomBarInline
-          room={room}
-          user={user}
-          inputText={inputText}
-          setInputText={setInputText}
-          isMuted={isMuted}
-          isSpeakerOff={isSpeakerOff}
-          isOnSeat={isOnSeat}
-          onSendChat={sendChat}
-          onSendEmoji={sendEmojiMsg}
-          onOpenGiftPanel={() => setShowGiftPanel(true)}
-          onHandleReaction={handleReaction}
-          onMicToggle={handleMicToggle}
-          onSpeakerToggle={handleSpeakerToggle}
-          onRaiseHand={handleRaiseHand}
-          onShare={shareRoom}
-          showToast={showToast}
-          onOpenRoomTools={() => setRoomToolsOpen(true)}
-          onFloatEmoji={(e) => giftAnim.spawnFloatAtSeat(e)}
-        />
+        {/* Bottom bar hidden when keyboard / input / emoji / any popup is open */}
+        {!bottomBarHidden && (
+          <BottomBarInline
+            room={room}
+            user={user}
+            inputText={inputText}
+            setInputText={setInputText}
+            isMuted={isMuted}
+            isSpeakerOff={isSpeakerOff}
+            isOnSeat={isOnSeat}
+            onSendChat={sendChat}
+            onSendEmoji={sendEmojiMsg}
+            onOpenGiftPanel={() => {
+              setGiftTargetUid(undefined);
+              setShowGiftPanel(true);
+            }}
+            onMicToggle={handleMicToggle}
+            onSpeakerToggle={handleSpeakerToggle}
+            onOpenRoomTools={() => setRoomToolsOpen(true)}
+            onFloatEmoji={(e) => giftAnim.spawnFloatAtSeat(e)}
+            onInputStateChange={(open) => setChatInputOpen(open)}
+            onEmojiStateChange={(open) => setEmojiOpenGlobal(open)}
+          />
+        )}
 
-        {/* Gift Bottom Panel */}
-        <GiftPanel
-          open={showGiftPanel}
-          onClose={() => setShowGiftPanel(false)}
-          onSelectGift={(gift) => {
-            setShowGiftPanel(false);
-            handleGift(gift, 1);
-          }}
-        />
+        {/* ✅ GiftPanel with 6-col grid, formatted coins, All + individual target */}
+        {showGiftPanel && (
+          <GiftPanel
+            userCoins={user.coins || 0}
+            recipients={giftRecipients}
+            defaultTargetUid={giftTargetUid}
+            onSendGift={(gift, combo, targetUid) => handleGift(gift, combo, targetUid)}
+            onClose={() => {
+              setShowGiftPanel(false);
+              setGiftTargetUid(undefined);
+            }}
+          />
+        )}
 
-        {/* WHITE SEAT ACTION SHEET */}
+        {/* SEAT ACTION SHEET */}
         {seatActionIdx !== null && (() => {
           const idx = seatActionIdx;
           const seat = safeSeats[idx];
@@ -1060,12 +1018,7 @@ export default function VoiceRoomPage({
                   animation: "slideUp 0.2s ease",
                 }}
               >
-                <div
-                  style={{
-                    textAlign: "center", fontSize: 12, color: "#888",
-                    padding: "12px 0 6px",
-                  }}
-                >
+                <div style={{ textAlign: "center", fontSize: 12, color: "#888", padding: "12px 0 6px" }}>
                   {occ ? `Seat No.${idx + 1} • ${occ.username}` : `Seat No.${idx + 1} (Empty)`}
                 </div>
 
@@ -1089,11 +1042,7 @@ export default function VoiceRoomPage({
                       if (next) await muteUserSeat(roomId, idx);
                       else await toggleMuteSeat(roomId, idx, false);
                     }
-                    showToast(
-                      next
-                        ? `🔇 Mic disabled on Seat ${idx + 1}`
-                        : `🎙️ Mic enabled on Seat ${idx + 1}`
-                    );
+                    showToast(next ? `🔇 Mic disabled` : `🎙️ Mic enabled`);
                     setSeatActionIdx(null);
                   }}
                 >
@@ -1104,17 +1053,11 @@ export default function VoiceRoomPage({
                   <button
                     className="white-sheet-item"
                     onClick={async () => {
-                      if (seat.isLocked) {
-                        showToast("Seat is locked! Unlock first.");
-                        return;
-                      }
+                      if (seat.isLocked) { showToast("Seat is locked!"); return; }
                       const wasOnSeat = safeSeats.some((s) => s.userId === user.uid);
                       if (wasOnSeat) await disableMicForSeat();
                       const ok = await joinSeat(roomId, idx, user.uid, user.name, user.avatar);
-                      if (ok) {
-                        showToast(`Taken Seat No.${idx + 1}`);
-                        await enableMicForSeat();
-                      }
+                      if (ok) { showToast(`Taken Seat No.${idx + 1}`); await enableMicForSeat(); }
                       setSeatActionIdx(null);
                     }}
                   >
@@ -1124,12 +1067,18 @@ export default function VoiceRoomPage({
                   <>
                     <button
                       className="white-sheet-item"
+                      onClick={() => { setSeatActionIdx(null); setProfileSheetSeat(idx); }}
+                    >
+                      View Profile
+                    </button>
+                    <button
+                      className="white-sheet-item"
                       onClick={() => {
                         setSeatActionIdx(null);
                         setProfileSheetSeat(idx);
                       }}
                     >
-                      View Profile
+                      Send Gift 🎁
                     </button>
                     <button
                       className="white-sheet-item"
@@ -1149,19 +1098,12 @@ export default function VoiceRoomPage({
                         onClick={async () => {
                           const uid = occ.userId!;
                           const isAdm = (room.adminIds || []).includes(uid);
-                          if (isAdm) {
-                            await removeAdmin(roomId, uid);
-                            showToast("Admin removed");
-                          } else {
-                            await setAdmin(roomId, uid);
-                            showToast("Made Admin!");
-                          }
+                          if (isAdm) { await removeAdmin(roomId, uid); showToast("Admin removed"); }
+                          else { await setAdmin(roomId, uid); showToast("Made Admin!"); }
                           setSeatActionIdx(null);
                         }}
                       >
-                        {(room.adminIds || []).includes(occ.userId!)
-                          ? "Remove Admin"
-                          : "Make Admin"}
+                        {(room.adminIds || []).includes(occ.userId!) ? "Remove Admin" : "Make Admin"}
                       </button>
                     )}
                   </>
@@ -1170,10 +1112,7 @@ export default function VoiceRoomPage({
                 <div className="white-sheet-sep" />
                 <button
                   className="white-sheet-item"
-                  style={{
-                    borderBottom: "none", color: "#555",
-                    fontSize: 17, fontWeight: 600,
-                  }}
+                  style={{ borderBottom: "none", color: "#555", fontSize: 16, fontWeight: 600 }}
                   onClick={() => setSeatActionIdx(null)}
                 >
                   Cancel
@@ -1188,58 +1127,35 @@ export default function VoiceRoomPage({
           <div
             onClick={() => setRoomToolsOpen(false)}
             style={{
-              position: "fixed", inset: 0, zIndex: 1900,
-              background: "rgba(0,0,0,0.6)",
-              display: "flex", alignItems: "flex-end", justifyContent: "center",
-              maxWidth: 430, margin: "0 auto",
+              position: "fixed", inset: 0, zIndex: 1900, background: "rgba(0,0,0,0.6)",
+              display: "flex", alignItems: "flex-end", justifyContent: "center", maxWidth: 430, margin: "0 auto",
             }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
               style={{
-                width: "100%", background: "#fff",
-                borderTopLeftRadius: 18, borderTopRightRadius: 18,
-                overflow: "hidden", paddingBottom: 16,
-                animation: "slideUp 0.2s ease",
+                width: "100%", background: "#fff", borderTopLeftRadius: 18, borderTopRightRadius: 18,
+                overflow: "hidden", paddingBottom: 16, animation: "slideUp 0.2s ease",
               }}
             >
-              <div
-                style={{
-                  textAlign: "center", fontSize: 12, color: "#888",
-                  padding: "12px 0 6px",
-                }}
-              >
+              <div style={{ textAlign: "center", fontSize: 12, color: "#888", padding: "12px 0 6px" }}>
                 Room Tools
               </div>
-              <button
-                className="white-sheet-item"
-                style={{ color: "#dc2626", fontWeight: 700 }}
-                onClick={clearRoomChatAll}
-              >
+              <button className="white-sheet-item" style={{ color: "#dc2626", fontWeight: 700 }} onClick={clearRoomChatAll}>
                 Clear chat
               </button>
-              <button
-                className="white-sheet-item"
-                onClick={() => {
-                  setRoomToolsOpen(false);
-                  setShowGameHub(true);
-                }}
-              >
+              <button className="white-sheet-item" onClick={() => { setRoomToolsOpen(false); setShowGameHub(true); }}>
                 🎮 Games
               </button>
               <div className="white-sheet-sep" />
-              <button
-                className="white-sheet-item"
-                style={{ borderBottom: "none", color: "#555", fontSize: 17 }}
-                onClick={() => setRoomToolsOpen(false)}
-              >
+              <button className="white-sheet-item" style={{ borderBottom: "none", color: "#555", fontSize: 16 }} onClick={() => setRoomToolsOpen(false)}>
                 Cancel
               </button>
             </div>
           </div>
         )}
 
-        {/* USER PROFILE SHEET */}
+        {/* USER PROFILE SHEET (from clicking DP / seat) */}
         {profileSheetSeat !== null && safeSeats[profileSheetSeat] && (
           <UserProfileSheetInline
             seatIndex={profileSheetSeat}
@@ -1271,7 +1187,9 @@ export default function VoiceRoomPage({
               if (uid && onMessage) onMessage(uid);
             }}
             onGift={() => {
+              const targetUid = safeSeats[profileSheetSeat]?.userId || undefined;
               setProfileSheetSeat(null);
+              setGiftTargetUid(targetUid);
               setShowGiftPanel(true);
             }}
             onInvite={() => {
@@ -1303,38 +1221,15 @@ export default function VoiceRoomPage({
         {showGameHub && (
           <GameHub
             hasControl={hasControl}
-            onSelectGame={(g) => {
-              setShowGameHub(false);
-              setActiveGame(g);
-            }}
+            onSelectGame={(g) => { setShowGameHub(false); setActiveGame(g); }}
             onClose={() => setShowGameHub(false)}
           />
         )}
-        {activeGame === "dice" && (
-          <DiceGame roomId={roomId} userId={user.uid} username={user.name} onClose={() => setActiveGame(null)} />
-        )}
-        {activeGame === "ludo" && (
-          <ClassicLudo
-            roomId={roomId} userId={user.uid} username={user.name}
-            hasControl={hasControl} onClose={() => setActiveGame(null)}
-            voiceUsers={roomUsers.map((u) => ({ uid: u.uid, name: u.name, avatar: u.avatar }))}
-            speakingUidsHash={speakingUids} hashCode={hashCode}
-          />
-        )}
-        {activeGame === "carrom" && (
-          <CarromGame roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} onClose={() => setActiveGame(null)} />
-        )}
-        {activeGame === "tod" && (
-          <TruthDareWheel
-            roomId={roomId} userId={user.uid} username={user.name}
-            hasControl={hasControl}
-            roomUsers={roomUsers.map((u) => ({ uid: u.uid, name: u.name }))}
-            onClose={() => setActiveGame(null)}
-          />
-        )}
-        {activeGame === "snake" && (
-          <SnakeLadders roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} onClose={() => setActiveGame(null)} />
-        )}
+        {activeGame === "dice" && <DiceGame roomId={roomId} userId={user.uid} username={user.name} onClose={() => setActiveGame(null)} />}
+        {activeGame === "ludo" && <ClassicLudo roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} onClose={() => setActiveGame(null)} voiceUsers={roomUsers.map((u) => ({ uid: u.uid, name: u.name, avatar: u.avatar }))} speakingUidsHash={speakingUids} hashCode={hashCode} />}
+        {activeGame === "carrom" && <CarromGame roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} onClose={() => setActiveGame(null)} />}
+        {activeGame === "tod" && <TruthDareWheel roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} roomUsers={roomUsers.map((u) => ({ uid: u.uid, name: u.name }))} onClose={() => setActiveGame(null)} />}
+        {activeGame === "snake" && <SnakeLadders roomId={roomId} userId={user.uid} username={user.name} hasControl={hasControl} onClose={() => setActiveGame(null)} />}
 
         {/* ROOM PROFILE SHEET */}
         {showProfileSheet && (
@@ -1348,12 +1243,7 @@ export default function VoiceRoomPage({
 
         {/* USERS PANEL */}
         {showUsersPanel && (
-          <Overlay
-            onClose={() => {
-              setShowUsersPanel(false);
-              setSelectedUserUid(null);
-            }}
-          >
+          <Overlay onClose={() => { setShowUsersPanel(false); setSelectedUserUid(null); }}>
             <div
               style={{
                 position: "absolute", right: 0, top: 0, bottom: 0, width: 300,
@@ -1362,56 +1252,19 @@ export default function VoiceRoomPage({
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between",
-                  padding: "16px 16px 12px",
-                  borderBottom: "1px solid rgba(255,255,255,0.06)",
-                }}
-              >
-                <h3 style={{ fontSize: 15, fontWeight: 900 }}>
-                  {"\u{1F465}"} Users ({roomUsers.length})
-                </h3>
-                <button
-                  onClick={() => setShowUsersPanel(false)}
-                  style={{ background: "none", border: "none", color: "#fff", fontSize: 18 }}
-                >
-                  {"\u2715"}
-                </button>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 16px 12px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+                <h3 style={{ fontSize: 15, fontWeight: 900 }}>{"\u{1F465}"} Users ({roomUsers.length})</h3>
+                <button onClick={() => setShowUsersPanel(false)} style={{ background: "none", border: "none", color: "#fff", fontSize: 18 }}>{"\u2715"}</button>
               </div>
               <div style={{ flex: 1, overflowY: "auto", padding: "8px 12px" }}>
                 {roomUsers.map((ru) => (
                   <div
                     key={ru.uid}
-                    onClick={() =>
-                      hasControl && ru.uid !== user.uid && ru.role !== "owner"
-                        ? setSelectedUserUid(selectedUserUid === ru.uid ? null : ru.uid)
-                        : null
-                    }
-                    style={{
-                      display: "flex", alignItems: "center", gap: 10,
-                      padding: "10px 6px",
-                      borderBottom: "1px solid rgba(255,255,255,0.04)",
-                      cursor: hasControl ? "pointer" : "default",
-                    }}
+                    onClick={() => hasControl && ru.uid !== user.uid && ru.role !== "owner" ? setSelectedUserUid(selectedUserUid === ru.uid ? null : ru.uid) : null}
+                    style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 6px", borderBottom: "1px solid rgba(255,255,255,0.04)", cursor: hasControl ? "pointer" : "default" }}
                   >
-                    <div
-                      style={{
-                        width: 36, height: 36, borderRadius: 18,
-                        background: "rgba(108,92,231,0.12)",
-                        display: "flex", alignItems: "center",
-                        justifyContent: "center", overflow: "hidden",
-                      }}
-                    >
-                      {isValidImgUrl(ru.avatar) ? (
-                        <img
-                          src={getSafeAvatarUrl(ru.avatar)}
-                          alt=""
-                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                        />
-                      ) : (
-                        "👤"
-                      )}
+                    <div style={{ width: 36, height: 36, borderRadius: 18, background: "rgba(108,92,231,0.12)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                      {isValidImgUrl(ru.avatar) ? <img src={getSafeAvatarUrl(ru.avatar)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : "👤"}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 700 }}>{ru.name}</div>
@@ -1422,33 +1275,12 @@ export default function VoiceRoomPage({
                 {selectedUserUid && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "8px 4px" }}>
                     {isOwner && !(room.adminIds || []).includes(selectedUserUid) && (
-                      <button
-                        onClick={() => handleUserAction("make_admin", selectedUserUid)}
-                        className="white-sheet-item"
-                        style={{ width: "auto", padding: "6px 10px", fontSize: 11, borderRadius: 8 }}
-                      >
-                        Admin
-                      </button>
+                      <button onClick={() => handleUserAction("make_admin", selectedUserUid)} className="white-sheet-item" style={{ width: "auto", padding: "6px 10px", fontSize: 11, borderRadius: 8 }}>Admin</button>
                     )}
                     {isOwner && (room.adminIds || []).includes(selectedUserUid) && (
-                      <button
-                        onClick={() => handleUserAction("remove_admin", selectedUserUid)}
-                        className="white-sheet-item"
-                        style={{ width: "auto", padding: "6px 10px", fontSize: 11, borderRadius: 8 }}
-                      >
-                        Remove Admin
-                      </button>
+                      <button onClick={() => handleUserAction("remove_admin", selectedUserUid)} className="white-sheet-item" style={{ width: "auto", padding: "6px 10px", fontSize: 11, borderRadius: 8 }}>Remove Admin</button>
                     )}
-                    <button
-                      onClick={() => handleUserAction("kick", selectedUserUid)}
-                      className="white-sheet-item"
-                      style={{
-                        width: "auto", padding: "6px 10px", fontSize: 11,
-                        borderRadius: 8, color: "red",
-                      }}
-                    >
-                      Kick
-                    </button>
+                    <button onClick={() => handleUserAction("kick", selectedUserUid)} className="white-sheet-item" style={{ width: "auto", padding: "6px 10px", fontSize: 11, borderRadius: 8, color: "red" }}>Kick</button>
                   </div>
                 )}
               </div>
@@ -1459,129 +1291,12 @@ export default function VoiceRoomPage({
         {/* CLOSE MENU */}
         {showCloseMenu && (
           <Overlay onClose={() => setShowCloseMenu(false)}>
-            <div
-              style={{
-                width: 300, padding: 26, background: "#140c28",
-                borderRadius: 20, textAlign: "center",
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
+            <div style={{ width: 300, padding: 26, background: "#140c28", borderRadius: 20, textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
               <div style={{ fontSize: 40, marginBottom: 8 }}>🎙️</div>
-              <h3 style={{ fontSize: 17, fontWeight: 900, marginBottom: 6 }}>
-                Leave the room?
-              </h3>
+              <h3 style={{ fontSize: 17, fontWeight: 900, marginBottom: 6 }}>Leave the room?</h3>
               <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-                <button
-                  onClick={() => {
-                    setShowCloseMenu(false);
-                    onMinimize?.();
-                  }}
-                  style={{
-                    flex: 1, padding: "12px 0", borderRadius: 14,
-                    background: "#6C5CE7", border: "none", color: "#fff", fontWeight: 800,
-                  }}
-                >
-                  Minimize
-                </button>
-                <button
-                  onClick={() => {
-                    setShowCloseMenu(false);
-                    handleLeave();
-                  }}
-                  style={{
-                    flex: 1, padding: "12px 0", borderRadius: 14,
-                    background: "rgba(255,100,130,0.12)",
-                    border: "1px solid rgba(255,100,130,0.45)",
-                    color: "#ff6b8a", fontWeight: 800,
-                  }}
-                >
-                  Exit
-                </button>
-              </div>
-            </div>
-          </Overlay>
-        )}
-
-        {/* REPORT MODAL */}
-        {showReportModal && (
-          <Overlay
-            onClose={() => {
-              setShowReportModal(null);
-              setReportReason("");
-            }}
-          >
-            <div
-              style={{ width: 300, padding: 24, background: "#140c28", borderRadius: 20 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 style={{ fontSize: 16, fontWeight: 900, marginBottom: 12, textAlign: "center" }}>
-                Report User
-              </h3>
-              {["Harassment", "Spam", "Inappropriate Content", "Other"].map((r) => (
-                <button
-                  key={r}
-                  onClick={() => setReportReason(r)}
-                  style={{
-                    width: "100%", padding: 10, marginBottom: 6, borderRadius: 10,
-                    background: reportReason === r ? "rgba(108,92,231,0.25)" : "rgba(255,255,255,0.05)",
-                    color: "#fff", border: "none", textAlign: "left",
-                  }}
-                >
-                  {r}
-                </button>
-              ))}
-              <button
-                onClick={async () => {
-                  if (showReportModal && reportReason) {
-                    await reportUser(user.uid, showReportModal, reportReason, "").catch(console.error);
-                    showToast("Report submitted!");
-                    setShowReportModal(null);
-                    setReportReason("");
-                  }
-                }}
-                style={{
-                  width: "100%", padding: 12, marginTop: 8, borderRadius: 12,
-                  background: "#ef4444", color: "#fff", border: "none", fontWeight: 700,
-                }}
-              >
-                Submit
-              </button>
-            </div>
-          </Overlay>
-        )}
-
-        {/* LEADERBOARD */}
-        {showLeaderboard && (
-          <Overlay onClose={() => setShowLeaderboard(false)}>
-            <div
-              style={{
-                position: "absolute", bottom: 0, left: 0, right: 0,
-                background: "#140c28", borderRadius: "24px 24px 0 0",
-                padding: 20, maxHeight: "60vh",
-                display: "flex", flexDirection: "column",
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h2 style={{ fontSize: 17, fontWeight: 900, marginBottom: 12 }}>
-                {"\u{1F3C6}"} Gift Leaderboard
-              </h2>
-              <div style={{ flex: 1, overflowY: "auto" }}>
-                {lbEntries.map((entry, idx) => (
-                  <div
-                    key={entry.uid}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 10,
-                      padding: "8px 0",
-                      borderBottom: "1px solid rgba(255,255,255,0.05)",
-                    }}
-                  >
-                    <span style={{ width: 24 }}>{idx + 1}</span>
-                    <span style={{ flex: 1 }}>{entry.name}</span>
-                    <span style={{ color: "#FFD700", fontWeight: 700 }}>
-                      {entry.totalCoins}
-                    </span>
-                  </div>
-                ))}
+                <button onClick={() => { setShowCloseMenu(false); onMinimize?.(); }} style={{ flex: 1, padding: "12px 0", borderRadius: 14, background: "#6C5CE7", border: "none", color: "#fff", fontWeight: 800 }}>Minimize</button>
+                <button onClick={() => { setShowCloseMenu(false); handleLeave(); }} style={{ flex: 1, padding: "12px 0", borderRadius: 14, background: "rgba(255,100,130,0.12)", border: "1px solid rgba(255,100,130,0.45)", color: "#ff6b8a", fontWeight: 800 }}>Exit</button>
               </div>
             </div>
           </Overlay>
@@ -1589,72 +1304,34 @@ export default function VoiceRoomPage({
 
         {/* GLOBAL TOAST */}
         {toast && (
-          <div
-            style={{
-              position: "fixed", top: 24, left: "50%", transform: "translateX(-50%)",
-              zIndex: 2000, background: "rgba(0,0,0,0.85)",
-              border: "1px solid rgba(251,191,36,0.5)",
-              color: "#fde68a", fontSize: 12, fontWeight: 600,
-              padding: "8px 16px", borderRadius: 999,
-              boxShadow: "0 6px 20px rgba(0,0,0,0.5)",
-              pointerEvents: "none", whiteSpace: "nowrap",
-            }}
-          >
-            {toast}
-          </div>
+          <div style={{
+            position: "fixed", top: 24, left: "50%", transform: "translateX(-50%)",
+            zIndex: 2000, background: "rgba(0,0,0,0.85)", border: "1px solid rgba(251,191,36,0.5)",
+            color: "#fde68a", fontSize: 12, fontWeight: 600, padding: "8px 16px", borderRadius: 999,
+            pointerEvents: "none", whiteSpace: "nowrap",
+          }}>{toast}</div>
         )}
       </div>
     </>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════
-   INLINE SUB-COMPONENTS
-   ═══════════════════════════════════════════════════════════ */
-
+/* ─── Overlay & RoleBadge ─── */
 function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed", inset: 0,
-        background: "rgba(5,1,18,0.82)", backdropFilter: "blur(5px)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        zIndex: 1900,
-      }}
-    >
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(5,1,18,0.82)", backdropFilter: "blur(5px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1900 }}>
       {children}
     </div>
   );
 }
 
 function RoleBadge({ role }: { role: "owner" | "admin" | "user" }) {
-  if (role === "owner")
-    return (
-      <span
-        style={{
-          fontSize: 9, background: "rgba(255,215,0,0.15)",
-          color: "#FFD700", padding: "1px 6px", borderRadius: 6,
-        }}
-      >
-        {"\u{1F451}"} Owner
-      </span>
-    );
-  if (role === "admin")
-    return (
-      <span
-        style={{
-          fontSize: 9, background: "rgba(108,92,231,0.2)",
-          color: "#A29BFE", padding: "1px 6px", borderRadius: 6,
-        }}
-      >
-        {"\u{1F6E1}\uFE0F"} Admin
-      </span>
-    );
+  if (role === "owner") return <span style={{ fontSize: 9, background: "rgba(255,215,0,0.15)", color: "#FFD700", padding: "1px 6px", borderRadius: 6 }}>👑 Owner</span>;
+  if (role === "admin") return <span style={{ fontSize: 9, background: "rgba(108,92,231,0.2)", color: "#A29BFE", padding: "1px 6px", borderRadius: 6 }}>🛡️ Admin</span>;
   return null;
 }
 
-/* ─── Seat Grid (FIXED SIZE for 10/15/20 + Crown absolute) ─── */
+/* ─── COMPACT SEAT GRID (10/15/20 same size, moved up) ─── */
 function SeatGridInline({
   room, userUid, hasControl, speakingUids, voiceJoined, hashCode, onSeatTap,
   officialUids, ghostUids,
@@ -1666,7 +1343,6 @@ function SeatGridInline({
   voiceJoined: boolean;
   hashCode: (s: string) => number;
   onSeatTap: (i: number, seat: RoomSeat) => void;
-  equippedFrames?: Record<string, string>;
   officialUids?: Set<string>;
   ghostUids?: Set<string>;
 }) {
@@ -1674,8 +1350,8 @@ function SeatGridInline({
   const seatCount = rawCount >= 20 ? 20 : rawCount >= 15 ? 15 : 10;
   const seatsArray = Array.isArray(room.seats) ? room.seats : [];
 
-  // SAME fixed size for 10, 15 and 20 seats (20-seat standard)
-  const SEAT_SIZE = "min(14vw, 54px)";
+  // Uniform compact size for ALL (10/15/20) so bottom rows shift UP & chat gets space
+  const SEAT_SIZE = "min(12.5vw, 48px)";
 
   return (
     <div
@@ -1683,11 +1359,11 @@ function SeatGridInline({
         position: "relative",
         zIndex: 2,
         flexShrink: 0,
-        padding: "6px 10px 4px",
+        padding: "4px 12px 2px",
         display: "grid",
         gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
         columnGap: 6,
-        rowGap: 16,
+        rowGap: 10,
       }}
     >
       {Array.from({ length: seatCount }, (_, i) => {
@@ -1704,10 +1380,7 @@ function SeatGridInline({
 
         const isGhost = seat.userId ? ghostUids?.has(seat.userId) || false : false;
         const isGhostMe = isGhost && seat.userId === userUid;
-        const display =
-          isGhost && !isGhostMe
-            ? { ...seat, userId: null, username: null, avatar: null }
-            : seat;
+        const display = isGhost && !isGhostMe ? { ...seat, userId: null, username: null, avatar: null } : seat;
 
         const occupied = !!display.userId;
         const role = display.userId ? getUserRole(room, display.userId) : "user";
@@ -1728,19 +1401,10 @@ function SeatGridInline({
               userSelect: "none",
               minWidth: 0,
               position: "relative",
-              // fixed height so rows never shift
-              height: 76,
+              height: 66,
             }}
           >
-            {/* Avatar wrapper – position relative for badges */}
-            <div
-              style={{
-                position: "relative",
-                width: SEAT_SIZE,
-                height: SEAT_SIZE,
-                margin: "0 auto",
-              }}
-            >
+            <div style={{ position: "relative", width: SEAT_SIZE, height: SEAT_SIZE, margin: "0 auto" }}>
               <div
                 style={{
                   width: "100%",
@@ -1748,9 +1412,7 @@ function SeatGridInline({
                   borderRadius: "50%",
                   background: occupied ? "transparent" : "rgba(220,236,255,0.22)",
                   border: occupied
-                    ? isSpeaking
-                      ? "3px solid #34d399"
-                      : "3px solid #ffd53c"
+                    ? isSpeaking ? "3px solid #34d399" : "3px solid #ffd53c"
                     : display.isLocked
                     ? "1.5px solid rgba(255,213,60,0.7)"
                     : "1px solid rgba(255,255,255,0.25)",
@@ -1758,10 +1420,8 @@ function SeatGridInline({
                   alignItems: "center",
                   justifyContent: "center",
                   boxShadow: occupied
-                    ? isSpeaking
-                      ? "0 0 16px rgba(52,211,153,0.75)"
-                      : "0 0 12px rgba(255,213,60,0.4)"
-                    : "inset 0 0 15px #ffffff12",
+                    ? isSpeaking ? "0 0 14px rgba(52,211,153,0.75)" : "0 0 10px rgba(255,213,60,0.4)"
+                    : "inset 0 0 12px #ffffff12",
                   overflow: "hidden",
                   transition: "all 0.2s",
                 }}
@@ -1771,88 +1431,49 @@ function SeatGridInline({
                     <img
                       src={getSafeAvatarUrl(display.avatar)}
                       alt=""
-                      style={{
-                        width: "100%", height: "100%",
-                        objectFit: "cover", borderRadius: "50%",
-                      }}
+                      style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
                     />
                   ) : (
-                    <span style={{ fontSize: 20 }}>👤</span>
+                    <span style={{ fontSize: 18 }}>👤</span>
                   )
                 ) : (
-                  <Mic size={20} strokeWidth={2} color="#f6fbff" />
+                  <Mic size={18} strokeWidth={2} color="#f6fbff" />
                 )}
               </div>
 
-              {/* Lock badge */}
               {display.isLocked && !occupied && (
-                <span
-                  style={{
-                    position: "absolute", fontSize: 11, bottom: 0, right: 0,
-                    pointerEvents: "none",
-                  }}
-                >
-                  🔒
-                </span>
+                <span style={{ position: "absolute", fontSize: 10, bottom: 0, right: 0, pointerEvents: "none" }}>🔒</span>
               )}
-
-              {/* Muted badge */}
               {occupied && display.isMuted && (
-                <span
-                  style={{
-                    position: "absolute", bottom: 0, right: 0,
-                    width: 15, height: 15, borderRadius: "50%",
-                    background: "#dc2626", fontSize: 8,
-                    display: "flex", alignItems: "center",
-                    justifyContent: "center", pointerEvents: "none",
-                  }}
-                >
-                  🔇
-                </span>
+                <span style={{
+                  position: "absolute", bottom: 0, right: 0, width: 14, height: 14,
+                  borderRadius: "50%", background: "#dc2626", fontSize: 8,
+                  display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none",
+                }}>🔇</span>
               )}
-
-              {/* Crown / Admin badge ABSOLUTE on seat circle – never shifts row */}
+              {/* Absolute badges — do NOT push seat down */}
               {occupied && role === "owner" && (
-                <span
-                  style={{
-                    position: "absolute",
-                    bottom: -4,
-                    left: "50%",
-                    transform: "translateX(-50%)",
-                    fontSize: 12,
-                    lineHeight: 1,
-                    pointerEvents: "none",
-                    filter: "drop-shadow(0 1px 2px #000)",
-                  }}
-                >
-                  👑
-                </span>
+                <span style={{
+                  position: "absolute", bottom: -3, left: "50%", transform: "translateX(-50%)",
+                  fontSize: 11, lineHeight: 1, pointerEvents: "none",
+                  filter: "drop-shadow(0 1px 2px #000)",
+                }}>👑</span>
               )}
               {occupied && role === "admin" && !isOfficial && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: -3,
-                    right: -3,
-                    fontSize: 11,
-                    lineHeight: 1,
-                    pointerEvents: "none",
-                    filter: "drop-shadow(0 1px 2px #000)",
-                  }}
-                >
-                  🛡️
-                </span>
+                <span style={{
+                  position: "absolute", top: -2, right: -2, fontSize: 10, lineHeight: 1,
+                  pointerEvents: "none", filter: "drop-shadow(0 1px 2px #000)",
+                }}>🛡️</span>
               )}
             </div>
 
-            {/* Seat name – fixed single-line height */}
             <div
               style={{
-                fontSize: 10,
-                lineHeight: "14px",
-                height: 14,
+                fontSize: 9.5,
+                lineHeight: "13px",
+                height: 13,
                 fontWeight: "bold",
-                marginTop: 4,
+                marginTop: 3,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -1869,10 +1490,11 @@ function SeatGridInline({
   );
 }
 
-/* ─── ChatSectionInline ─── */
+/* ─── Chat Section ─── */
 function ChatSectionInline({
   messages, msgEndRef, announcement = "Welcome to join my party!",
   onUserClick = () => {}, onClapClick = () => {},
+  inputOpen = false, bottomHidden = false,
 }: {
   messages: RoomMessage[];
   userId: string;
@@ -1880,6 +1502,8 @@ function ChatSectionInline({
   announcement?: string;
   onUserClick?: (userId: string, username: string, avatar: string) => void;
   onClapClick?: (msg: RoomMessage) => void;
+  inputOpen?: boolean;
+  bottomHidden?: boolean;
 }) {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
@@ -1887,7 +1511,7 @@ function ChatSectionInline({
     const handle = () => {
       if (window.visualViewport) {
         const d = window.innerHeight - window.visualViewport.height;
-        setKeyboardHeight(d > 150 ? d : 0);
+        setKeyboardHeight(d > 120 ? d : 0);
       }
     };
     window.visualViewport?.addEventListener("resize", handle);
@@ -1901,19 +1525,34 @@ function ChatSectionInline({
   return (
     <div
       style={{
-        position: "relative", zIndex: 2, flex: 1, minHeight: 0,
-        display: "flex", flexDirection: "column", gap: 6,
-        padding: "4px 12px 10px",
-        marginBottom: keyboardHeight > 0 ? keyboardHeight + 60 : 74,
+        position: "relative",
+        zIndex: 2,
+        flex: 1,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        padding: "2px 12px 6px",
+        // When keyboard open, lift above keyboard
+        marginBottom: keyboardHeight > 0 ? keyboardHeight + 6 : bottomHidden ? 8 : 68,
         overflow: "hidden",
+        transition: "margin-bottom 0.15s ease",
       }}
     >
       <div
         style={{
-          flexShrink: 0, background: "rgba(0,0,0,0.45)", color: "#34d399",
-          padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 500,
-          border: "1px solid rgba(255,255,255,0.12)", backdropFilter: "blur(6px)",
-          whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+          flexShrink: 0,
+          background: "rgba(0,0,0,0.45)",
+          color: "#34d399",
+          padding: "5px 10px",
+          borderRadius: 8,
+          fontSize: 11.5,
+          fontWeight: 600,
+          border: "1px solid rgba(255,255,255,0.12)",
+          backdropFilter: "blur(6px)",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
         }}
       >
         Announcement : <span>{announcement}</span>
@@ -1921,67 +1560,40 @@ function ChatSectionInline({
 
       <div
         style={{
-          flex: 1, minHeight: 0, display: "flex", flexDirection: "column",
-          gap: 10, overflowY: "auto", overscrollBehavior: "contain",
-          padding: "4px 2px 10px", scrollbarWidth: "none",
-          WebkitOverflowScrolling: "touch",
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          overflowY: "auto",
+          overscrollBehavior: "contain",
+          padding: "2px 2px 8px",
+          scrollbarWidth: "none",
         }}
       >
         {messages.map((msg, i) => {
           const isEnterRoom =
-            msg.type === "join" ||
-            msg.text?.toLowerCase().includes("enter the room");
+            msg.type === "join" || msg.text?.toLowerCase().includes("enter the room");
           const isWelcome =
-            msg.type === "welcome" ||
-            msg.text?.toLowerCase().includes("welcome to the room");
+            msg.type === "welcome" || msg.text?.toLowerCase().includes("welcome to the room");
 
           if (isEnterRoom) {
             return (
-              <div
-                key={i}
-                style={{
-                  display: "flex", gap: 7, alignItems: "center", maxWidth: "92%",
-                  background: "rgba(58,28,61,0.8)", backdropFilter: "blur(8px)",
-                  padding: "6px 10px", borderRadius: 14,
-                  border: "1px solid rgba(255,255,255,0.1)", flexShrink: 0,
-                }}
-              >
-                <div
-                  onClick={() => onUserClick(msg.userId, msg.username, msg.avatar)}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 8,
-                    flex: 1, cursor: "pointer", minWidth: 0,
-                  }}
-                >
-                  <img
-                    src={isValidImgUrl(msg.avatar) ? getSafeAvatarUrl(msg.avatar) : "https://i.pravatar.cc/100"}
-                    alt=""
-                    style={{
-                      width: 28, height: 28, borderRadius: "50%",
-                      border: "1px solid #ffe15a", flexShrink: 0,
-                    }}
-                  />
+              <div key={i} style={{
+                display: "flex", gap: 7, alignItems: "center", maxWidth: "92%",
+                background: "rgba(58,28,61,0.8)", backdropFilter: "blur(8px)",
+                padding: "5px 9px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.1)", flexShrink: 0,
+              }}>
+                <div onClick={() => onUserClick(msg.userId, msg.username, msg.avatar)}
+                  style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, cursor: "pointer", minWidth: 0 }}>
+                  <img src={isValidImgUrl(msg.avatar) ? getSafeAvatarUrl(msg.avatar) : "https://i.pravatar.cc/100"} alt=""
+                    style={{ width: 26, height: 26, borderRadius: "50%", border: "1px solid #ffe15a", flexShrink: 0 }} />
                   <div style={{ lineHeight: 1.2, minWidth: 0 }}>
-                    <div
-                      style={{
-                        color: "#d946ef", fontWeight: "bold", fontSize: 12,
-                        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                      }}
-                    >
-                      {cleanName(msg.username)}
-                    </div>
-                    <div style={{ color: "#fff", fontSize: 11 }}>enter the room</div>
+                    <div style={{ color: "#d946ef", fontWeight: "bold", fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cleanName(msg.username)}</div>
+                    <div style={{ color: "#fff", fontSize: 10.5 }}>enter the room</div>
                   </div>
                 </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClapClick(msg);
-                  }}
-                  style={{ background: "transparent", border: "none", fontSize: 20 }}
-                >
-                  👏
-                </button>
+                <button onClick={(e) => { e.stopPropagation(); onClapClick(msg); }} style={{ background: "transparent", border: "none", fontSize: 18 }}>👏</button>
               </div>
             );
           }
@@ -1989,21 +1601,15 @@ function ChatSectionInline({
           if (isWelcome) {
             const tName = (msg as any).targetUsername || msg.username;
             return (
-              <div
-                key={i}
-                onClick={() => onUserClick(msg.userId, msg.username, msg.avatar)}
+              <div key={i} onClick={() => onUserClick(msg.userId, msg.username, msg.avatar)}
                 style={{
                   alignSelf: "flex-start", maxWidth: 250, width: "fit-content",
-                  padding: "7px 12px", borderRadius: 14, background: "#ffffff",
-                  color: "#111827", fontSize: 13, lineHeight: 1.35, fontWeight: 500,
+                  padding: "6px 10px", borderRadius: 12, background: "#ffffff", color: "#111827",
+                  fontSize: 12.5, lineHeight: 1.3, fontWeight: 500,
                   boxShadow: "0 2px 8px rgba(0,0,0,0.35)", cursor: "pointer",
-                  whiteSpace: "normal", wordBreak: "break-word",
-                  overflowWrap: "anywhere", flexShrink: 0,
-                }}
-              >
-                <span style={{ color: "#0284c7", fontWeight: "bold" }}>
-                  @{cleanName(tName)}{" "}
-                </span>
+                  wordBreak: "break-word", flexShrink: 0,
+                }}>
+                <span style={{ color: "#0284c7", fontWeight: "bold" }}>@{cleanName(tName)} </span>
                 <span>{msg.text}</span>
               </div>
             );
@@ -2011,65 +1617,28 @@ function ChatSectionInline({
 
           if (msg.type === "system" || msg.type === "leave") {
             return (
-              <div
-                key={i}
-                style={{
-                  alignSelf: "flex-start", padding: "5px 10px", borderRadius: 10,
-                  background: "rgba(30,70,102,0.65)", color: "#ffe84b",
-                  fontSize: 11, flexShrink: 0,
-                }}
-              >
-                {msg.text}
-              </div>
+              <div key={i} style={{
+                alignSelf: "flex-start", padding: "4px 9px", borderRadius: 8,
+                background: "rgba(30,70,102,0.65)", color: "#ffe84b", fontSize: 10.5, flexShrink: 0,
+              }}>{msg.text}</div>
             );
           }
 
           return (
-            <div
-              key={i}
-              style={{
-                display: "flex", gap: 7, alignItems: "flex-start",
-                maxWidth: "92%", flexShrink: 0,
-              }}
-            >
-              <img
-                src={isValidImgUrl(msg.avatar) ? getSafeAvatarUrl(msg.avatar) : "https://i.pravatar.cc/100"}
-                alt=""
+            <div key={i} style={{ display: "flex", gap: 6, alignItems: "flex-start", maxWidth: "92%", flexShrink: 0 }}>
+              <img src={isValidImgUrl(msg.avatar) ? getSafeAvatarUrl(msg.avatar) : "https://i.pravatar.cc/100"} alt=""
                 onClick={() => onUserClick(msg.userId, msg.username, msg.avatar)}
-                style={{
-                  width: 32, height: 32, borderRadius: "50%",
-                  border: "1px solid #ffe15a", objectFit: "cover",
-                  flexShrink: 0, cursor: "pointer",
-                }}
-              />
-              <div
-                style={{
-                  minWidth: 0, display: "flex", flexDirection: "column",
-                  alignItems: "flex-start",
-                }}
-              >
-                <div
-                  onClick={() => onUserClick(msg.userId, msg.username, msg.avatar)}
-                  style={{
-                    fontSize: 11, marginBottom: 3, fontWeight: "bold",
-                    color: "#38bdf8", textShadow: "0 1px 2px rgba(0,0,0,0.8)",
-                    cursor: "pointer",
-                  }}
-                >
+                style={{ width: 28, height: 28, borderRadius: "50%", border: "1px solid #ffe15a", objectFit: "cover", flexShrink: 0, cursor: "pointer" }} />
+              <div style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
+                <div onClick={() => onUserClick(msg.userId, msg.username, msg.avatar)}
+                  style={{ fontSize: 10.5, marginBottom: 2, fontWeight: "bold", color: "#38bdf8", textShadow: "0 1px 2px rgba(0,0,0,0.8)", cursor: "pointer" }}>
                   {cleanName(msg.username)}
                 </div>
-                <div
-                  style={{
-                    background: "#ffffff", color: "#111827", borderRadius: 14,
-                    padding: "7px 12px", fontSize: 13, lineHeight: 1.35,
-                    fontWeight: 500, maxWidth: 250, width: "fit-content",
-                    whiteSpace: "normal", wordBreak: "break-word",
-                    overflowWrap: "anywhere",
-                    boxShadow: "0 2px 8px rgba(0,0,0,0.35)",
-                  }}
-                >
-                  {msg.text}
-                </div>
+                <div style={{
+                  background: "#ffffff", color: "#111827", borderRadius: 12, padding: "6px 10px",
+                  fontSize: 12.5, lineHeight: 1.3, fontWeight: 500, maxWidth: 240, width: "fit-content",
+                  wordBreak: "break-word", boxShadow: "0 2px 8px rgba(0,0,0,0.35)",
+                }}>{msg.text}</div>
               </div>
             </div>
           );
@@ -2080,11 +1649,12 @@ function ChatSectionInline({
   );
 }
 
-/* ─── BottomBarInline (Gift opens panel + Emoji seat float) ─── */
+/* ─── Bottom Bar (Hides icons when input/emoji open or keyboard up) ─── */
 function BottomBarInline({
   inputText, setInputText, isMuted, isSpeakerOff, isOnSeat,
   onSendChat, onSendEmoji, onOpenGiftPanel,
   onMicToggle, onSpeakerToggle, onOpenRoomTools, onFloatEmoji,
+  onInputStateChange, onEmojiStateChange,
 }: {
   room: Room;
   user: UserProfile;
@@ -2096,14 +1666,12 @@ function BottomBarInline({
   onSendChat: () => void;
   onSendEmoji: (e: string) => void;
   onOpenGiftPanel: () => void;
-  onHandleReaction?: (e: string) => void;
   onMicToggle: () => void;
   onSpeakerToggle: () => void;
-  onRaiseHand?: () => void;
-  onShare?: () => void;
-  showToast?: (m: string, t?: string, i?: string) => void;
   onOpenRoomTools?: () => void;
   onFloatEmoji?: (e: string) => void;
+  onInputStateChange?: (open: boolean) => void;
+  onEmojiStateChange?: (open: boolean) => void;
 }) {
   const [showEmoji, setShowEmoji] = useState(false);
   const [inputOpen, setInputOpen] = useState(false);
@@ -2122,6 +1690,14 @@ function BottomBarInline({
   }, []);
 
   useEffect(() => {
+    onInputStateChange?.(inputOpen);
+  }, [inputOpen]);
+
+  useEffect(() => {
+    onEmojiStateChange?.(showEmoji);
+  }, [showEmoji]);
+
+  useEffect(() => {
     if (inputOpen) setTimeout(() => inputRef.current?.focus(), 80);
   }, [inputOpen]);
 
@@ -2129,7 +1705,7 @@ function BottomBarInline({
   const speakerActive = !isSpeakerOff;
 
   const toolStyle: React.CSSProperties = {
-    width: 44, height: 44, borderRadius: "50%",
+    width: 42, height: 42, borderRadius: "50%",
     border: "1px solid #ffffff70", background: "#ffffff32",
     backdropFilter: "blur(6px)", display: "flex",
     alignItems: "center", justifyContent: "center",
@@ -2141,22 +1717,30 @@ function BottomBarInline({
       {showEmoji && (
         <div
           onClick={() => setShowEmoji(false)}
-          style={{
-            position: "fixed", inset: 0, zIndex: 999,
-            background: "rgba(0,0,0,0.18)",
-          }}
+          style={{ position: "fixed", inset: 0, zIndex: 999, background: "rgba(0,0,0,0.18)" }}
         />
       )}
 
-      {inputOpen && keyboardHeight === 0 && (
+      {/* Chat input bar — sits cleanly above keyboard or bottom bar */}
+      {inputOpen && (
         <div
           style={{
-            position: "fixed", left: 12, right: 12, bottom: 78,
-            maxWidth: 456, margin: "0 auto", zIndex: 1200,
-            display: "flex", alignItems: "center", gap: 8,
-            background: "#14283eeb", backdropFilter: "blur(18px)",
-            border: "1px solid rgba(255,255,255,0.2)",
-            borderRadius: 24, padding: "5px 5px 5px 14px",
+            position: "fixed",
+            left: 12,
+            right: 12,
+            bottom: keyboardHeight > 0 ? keyboardHeight + 8 : 12,
+            maxWidth: 456,
+            margin: "0 auto",
+            zIndex: 1450,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            background: "#14283ef5",
+            backdropFilter: "blur(18px)",
+            border: "1px solid rgba(255,255,255,0.25)",
+            borderRadius: 24,
+            padding: "6px 6px 6px 14px",
+            boxShadow: "0 6px 24px rgba(0,0,0,0.5)",
           }}
         >
           <input
@@ -2183,56 +1767,65 @@ function BottomBarInline({
             style={{
               width: 34, height: 34, borderRadius: 17, border: "none",
               background: "linear-gradient(135deg,#7c3aed,#a78bfa)",
-              color: "#fff", display: "flex",
-              alignItems: "center", justifyContent: "center",
+              color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer",
             }}
           >
-            <Send size={14} />
+            <Send size={15} />
+          </button>
+          <button
+            onClick={() => {
+              setInputOpen(false);
+              inputRef.current?.blur();
+            }}
+            style={{
+              width: 28, height: 28, borderRadius: 14, border: "none",
+              background: "rgba(255,255,255,0.12)", color: "#fff",
+              fontSize: 14, cursor: "pointer",
+            }}
+          >
+            ✕
           </button>
         </div>
       )}
 
-      <div
-        style={{
-          position: "fixed", bottom: 0, left: 0, right: 0,
-          maxWidth: 480, margin: "0 auto", zIndex: 1000,
-          padding: "8px 12px 14px",
-          background: "linear-gradient(to top, rgba(0,0,0,0.75), transparent)",
-        }}
-      >
-        {keyboardHeight === 0 && (
-          <div
-            style={{
-              display: "flex", alignItems: "center",
-              justifyContent: "space-between", gap: 6,
-            }}
-          >
+      {/* Hide bottom icon row when input or emoji or keyboard is open */}
+      {!inputOpen && !showEmoji && keyboardHeight === 0 && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 0, left: 0, right: 0,
+            maxWidth: 480, margin: "0 auto", zIndex: 1000,
+            padding: "6px 12px 12px",
+            background: "linear-gradient(to top, rgba(0,0,0,0.75), transparent)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
             <button onClick={onSpeakerToggle} style={toolStyle}>
-              {speakerActive ? <Volume2 size={20} color="#fff" /> : <VolumeX size={20} color="#fff" />}
+              {speakerActive ? <Volume2 size={19} color="#fff" /> : <VolumeX size={19} color="#fff" />}
             </button>
             <button onClick={onMicToggle} style={toolStyle}>
-              {micActive ? <Mic size={20} color="#d9a6ff" /> : <MicOff size={20} color="#fff" />}
+              {micActive ? <Mic size={19} color="#d9a6ff" /> : <MicOff size={19} color="#fff" />}
             </button>
 
             <EmojiButton
               active={showEmoji}
               onClick={() => {
-                setShowEmoji(!showEmoji);
+                setShowEmoji(true);
                 setInputOpen(false);
               }}
             />
 
             <button
               onClick={() => {
-                setInputOpen(!inputOpen);
+                setInputOpen(true);
                 setShowEmoji(false);
               }}
               style={toolStyle}
             >
-              <MessageCircle size={20} color={inputOpen ? "#d9a6ff" : "#fff"} />
+              <MessageCircle size={19} color="#fff" />
             </button>
 
-            {/* Gift opens GiftPanel */}
             <button
               onClick={() => {
                 setShowEmoji(false);
@@ -2241,7 +1834,7 @@ function BottomBarInline({
               }}
               style={{ ...toolStyle, background: "#b52b66a8" }}
             >
-              <Gift size={20} color="#fff" />
+              <Gift size={19} color="#fff" />
             </button>
 
             <button
@@ -2257,17 +1850,17 @@ function BottomBarInline({
                 boxShadow: "0 0 12px rgba(56,189,248,0.6)",
               }}
             >
-              <Grip size={20} color="#fff" />
+              <Grip size={19} color="#fff" />
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <EmojiPicker
         open={showEmoji && keyboardHeight === 0}
         onPick={(e) => {
-          onFloatEmoji?.(e);   // float from user's seat
-          onSendEmoji(e);      // chat + reaction
+          onFloatEmoji?.(e);
+          onSendEmoji(e);
           setShowEmoji(false);
         }}
       />
@@ -2275,7 +1868,7 @@ function BottomBarInline({
   );
 }
 
-/* ─── User Profile Sheet (for seat users) ─── */
+/* ─── User Profile Sheet (DP click) ─── */
 function UserProfileSheetInline({
   seatIndex, seat, viewerRole, isFollowing, onClose, onFollow, onUnfollow,
   onChat, onGift, onInvite, onKick, onToggleMute, onMakeAdmin,
@@ -2310,83 +1903,40 @@ function UserProfileSheetInline({
           animation: "slideUp 0.22s ease",
         }}
       >
-        <div
-          style={{
-            width: 40, height: 4, borderRadius: 2,
-            background: "rgba(255,255,255,0.2)", margin: "0 auto 14px",
-          }}
-        />
+        <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.2)", margin: "0 auto 14px" }} />
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <div
-            style={{
-              width: 58, height: 58, borderRadius: "50%", overflow: "hidden",
-              border: "2px solid #ffd53c", background: "#312e81",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: 26,
-            }}
-          >
+          <div style={{
+            width: 58, height: 58, borderRadius: "50%", overflow: "hidden",
+            border: "2px solid #ffd53c", background: "#312e81",
+            display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26,
+          }}>
             {isValidImgUrl(seat.avatar) ? (
-              <img
-                src={getSafeAvatarUrl(seat.avatar)}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            ) : (
-              "👤"
-            )}
+              <img src={getSafeAvatarUrl(seat.avatar)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            ) : "👤"}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 800 }}>{name}</div>
-            <div
-              style={{
-                fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 2,
-              }}
-            >
-              {occupied
-                ? `Seat No.${seatIndex + 1} • ID: ${(seat.userId || "").slice(0, 10)}`
-                : `Seat No.${seatIndex + 1} • Empty`}
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 2 }}>
+              {occupied ? `Seat No.${seatIndex + 1}` : `Seat No.${seatIndex + 1} • Empty`}
             </div>
           </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: "rgba(255,255,255,0.1)", border: "none",
-              color: "#fff", width: 32, height: 32, borderRadius: 16, fontSize: 16,
-            }}
-          >
-            ✕
-          </button>
+          <button onClick={onClose} style={{ background: "rgba(255,255,255,0.1)", border: "none", color: "#fff", width: 32, height: 32, borderRadius: 16, fontSize: 16, cursor: "pointer" }}>✕</button>
         </div>
 
-        <div
-          style={{
-            display: "grid", gridTemplateColumns: "repeat(2, 1fr)",
-            gap: 10, marginTop: 18,
-          }}
-        >
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 18 }}>
           {occupied ? (
             <>
-              <SheetBtn
-                label={isFollowing ? "Unfollow" : "Follow"}
-                onClick={isFollowing ? onUnfollow : onFollow}
-              />
+              <SheetBtn label={isFollowing ? "Unfollow" : "Follow"} onClick={isFollowing ? onUnfollow : onFollow} />
               <SheetBtn label="Chat" onClick={onChat} />
-              <SheetBtn label="Send Gift" onClick={onGift} />
+              <SheetBtn label="Send Gift 🎁" onClick={onGift} />
               <SheetBtn label={seat.isMuted ? "Unmute" : "Mute"} onClick={onToggleMute} />
-              {viewerRole === "owner" && (
-                <SheetBtn label="Make Admin" onClick={onMakeAdmin} />
-              )}
+              {viewerRole === "owner" && <SheetBtn label="Make Admin" onClick={onMakeAdmin} />}
               {(viewerRole === "owner" || viewerRole === "admin") && (
                 <SheetBtn label="Remove from Mic" danger onClick={onKick} />
               )}
             </>
           ) : (
-            <>
-              <SheetBtn label="Invite to Seat" onClick={onInvite} />
-              {viewerRole !== "user" && (
-                <SheetBtn label="Take Mic" onClick={onInvite} />
-              )}
-            </>
+            <SheetBtn label="Invite to Seat" onClick={onInvite} />
           )}
         </div>
       </div>
@@ -2394,29 +1944,18 @@ function UserProfileSheetInline({
   );
 }
 
-function SheetBtn({
-  label, onClick, danger,
-}: {
-  label: string; onClick: () => void; danger?: boolean;
-}) {
+function SheetBtn({ label, onClick, danger }: { label: string; onClick: () => void; danger?: boolean }) {
   return (
-    <button
-      onClick={onClick}
-      style={{
-        padding: "11px 10px", borderRadius: 12,
-        border: "1px solid rgba(255,255,255,0.12)",
-        background: danger ? "rgba(239,68,68,0.15)" : "rgba(255,255,255,0.07)",
-        color: danger ? "#fca5a5" : "#fff",
-        fontSize: 13, fontWeight: 700, cursor: "pointer",
-        fontFamily: "inherit",
-      }}
-    >
-      {label}
-    </button>
+    <button onClick={onClick} style={{
+      padding: "11px 10px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.12)",
+      background: danger ? "rgba(239,68,68,0.15)" : "rgba(255,255,255,0.07)",
+      color: danger ? "#fca5a5" : "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer",
+      fontFamily: "inherit",
+    }}>{label}</button>
   );
 }
 
-/* ─── Room Profile Sheet (Owner/Admin Settings) ─── */
+/* ─── Room Profile Sheet (Numeric ID fixed in Owner row) ─── */
 function RoomProfileSheetInline({
   room, user, onClose, showToast,
 }: {
@@ -2439,6 +1978,7 @@ function RoomProfileSheetInline({
   const canEdit = isOwner || isAdmin;
   const safeRoomAvatar = getSafeAvatarUrl(room.roomAvatar);
   const hasValidRoomAvatar = isValidImgUrl(room.roomAvatar);
+  const roomNumericId = getRoomNumericId(room);
 
   const update = async (patch: any, msg: string) => {
     try {
@@ -2453,30 +1993,19 @@ function RoomProfileSheetInline({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      showToast("Please select an image");
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      showToast("Image must be under 5MB");
-      return;
-    }
+    if (!file.type.startsWith("image/")) return showToast("Please select an image");
+    if (file.size > 5 * 1024 * 1024) return showToast("Image must be under 5MB");
     setUploading(true);
     try {
       const ext = file.name.split(".").pop() || "jpg";
-      const path = `roomAvatars/${room.id}/${Date.now()}_${Math.random()
-        .toString(36)
-        .slice(2, 8)}.${ext}`;
+      const path = `roomAvatars/${room.id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
       const result: any = await uploadWithAppCheck(file, path);
-      const url =
-        typeof result === "string"
-          ? result
-          : result?.url || result?.secure_url || result?.downloadURL || "";
+      const url = typeof result === "string" ? result : result?.url || result?.secure_url || result?.downloadURL || "";
       if (!url || typeof url !== "string") throw new Error("Upload returned no URL");
       await updateRoomSettings(room.id, { roomAvatar: url } as any);
       showToast("Room photo updated");
     } catch (err) {
-      console.error("Room photo upload failed:", err);
+      console.error(err);
       showToast("Upload failed");
     } finally {
       setUploading(false);
@@ -2487,9 +2016,7 @@ function RoomProfileSheetInline({
     try {
       const seatsArr = Array.isArray(room.seats) ? room.seats : [];
       for (let i = n; i < seatsArr.length; i++) {
-        if (seatsArr[i]?.userId) {
-          await kickFromSeat(room.id, i).catch(() => {});
-        }
+        if (seatsArr[i]?.userId) await kickFromSeat(room.id, i).catch(() => {});
       }
       await updateRoomSettings(room.id, { maxMics: n } as any);
       showToast(`Updated to ${n} seats`);
@@ -2506,11 +2033,7 @@ function RoomProfileSheetInline({
   };
 
   const micPermLabel =
-    room.micPermission === "all"
-      ? "Everyone"
-      : room.micPermission === "request"
-      ? "Request"
-      : "Admin Only";
+    room.micPermission === "all" ? "Everyone" : room.micPermission === "request" ? "Request" : "Admin Only";
 
   const members: any[] = Object.values(room.roomUsers || {});
   const owner = members.find((m) => m.uid === room.hostId || m.role === "owner");
@@ -2526,39 +2049,20 @@ function RoomProfileSheetInline({
           <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.3)" }} />
         </div>
 
-        <div
-          style={{
-            padding: "16px 16px 20px", display: "flex",
-            alignItems: "center", justifyContent: "space-between",
-          }}
-        >
+        <div style={{ padding: "16px 16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
             <div style={RPS.avatarBox}>
               {hasValidRoomAvatar ? (
-                <img
-                  src={safeRoomAvatar}
-                  alt=""
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                <img src={safeRoomAvatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               ) : (
                 <span style={{ fontSize: 26 }}>{room.coverEmoji || "🎵"}</span>
               )}
             </div>
             <div style={{ minWidth: 0 }}>
-              <div
-                style={{
-                  fontSize: 20, fontWeight: 700, overflow: "hidden",
-                  textOverflow: "ellipsis", whiteSpace: "nowrap",
-                }}
-              >
+              <div style={{ fontSize: 20, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {room.name}
               </div>
-              <div
-                style={{
-                  display: "flex", gap: 20, marginTop: 8,
-                  fontSize: 12, color: "#9ca3af",
-                }}
-              >
+              <div style={{ display: "flex", gap: 20, marginTop: 8, fontSize: 12, color: "#9ca3af" }}>
                 <span>Member: {members.length}</span>
                 <span>Followers: {followerCount}</span>
               </div>
@@ -2569,12 +2073,7 @@ function RoomProfileSheetInline({
           </button>
         </div>
 
-        <div
-          style={{
-            display: "flex", gap: 32, padding: "0 24px",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
-          }}
-        >
+        <div style={{ display: "flex", gap: 32, padding: "0 24px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
           {(["profile", "member", "events"] as const).map((t) => {
             const active = tab === t;
             return (
@@ -2585,19 +2084,15 @@ function RoomProfileSheetInline({
                   position: "relative", paddingBottom: 12, paddingTop: 4,
                   background: "none", border: "none", cursor: "pointer",
                   color: active ? "#fbbf24" : "#9ca3af",
-                  fontSize: 15, fontWeight: active ? 600 : 400,
-                  textTransform: "capitalize",
+                  fontSize: 15, fontWeight: active ? 600 : 400, textTransform: "capitalize",
                 }}
               >
                 {t}
                 {active && (
-                  <span
-                    style={{
-                      position: "absolute", bottom: 0, left: "50%",
-                      transform: "translateX(-50%)", width: 28, height: 3,
-                      borderRadius: 2, background: "#fbbf24",
-                    }}
-                  />
+                  <span style={{
+                    position: "absolute", bottom: 0, left: "50%", transform: "translateX(-50%)",
+                    width: 28, height: 3, borderRadius: 2, background: "#fbbf24",
+                  }} />
                 )}
               </button>
             );
@@ -2619,7 +2114,11 @@ function RoomProfileSheetInline({
           {tab === "member" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
               <RPSSection title="Owner">
-                {owner ? <RPSMemberRow m={owner} crown /> : <RPSEmpty text="No owner" />}
+                {owner ? (
+                  <RPSMemberRow m={owner} crown numericId={roomNumericId} />
+                ) : (
+                  <RPSEmpty text="No owner" />
+                )}
               </RPSSection>
               <RPSSection title={`Admin(${admins.length})`}>
                 {admins.length ? (
@@ -2650,36 +2149,20 @@ function RoomProfileSheetInline({
 
       {screen === "settings" && (
         <RPSFullScreen title="Settings" onBack={() => setScreen(null)}>
-          <button
-            onClick={() => fileRef.current?.click()}
-            style={RPS.photoRow}
-            disabled={uploading}
-          >
-            <span style={{ fontSize: 15 }}>
-              Profile {uploading ? "(Uploading...)" : ""}
-            </span>
+          <button onClick={() => fileRef.current?.click()} style={RPS.photoRow} disabled={uploading}>
+            <span style={{ fontSize: 15 }}>Profile {uploading ? "(Uploading...)" : ""}</span>
             <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
               {uploading ? (
                 <Loader2 size={20} />
               ) : hasValidRoomAvatar ? (
-                <img
-                  src={safeRoomAvatar}
-                  alt=""
-                  style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover" }}
-                />
+                <img src={safeRoomAvatar} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover" }} />
               ) : (
                 <span style={{ fontSize: 28 }}>{room.coverEmoji || "🎵"}</span>
               )}
               <ChevronRight size={14} color="#6b7280" />
             </span>
           </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            onChange={handlePhoto}
-            style={{ display: "none" }}
-          />
+          <input ref={fileRef} type="file" accept="image/*" onChange={handlePhoto} style={{ display: "none" }} />
 
           <div style={RPS.card}>
             <RPSRow
@@ -2703,32 +2186,15 @@ function RoomProfileSheetInline({
                 setInputModal({
                   title: "Announcement",
                   value: room.announcement || "",
-                  onSubmit: async (v) =>
-                    await update({ announcement: v }, "Announcement updated"),
+                  onSubmit: async (v) => await update({ announcement: v }, "Announcement updated"),
                 })
               }
             />
             <RPSRow label="Theme" onClick={() => canEdit && setScreen("theme")} />
-            <RPSRow
-              label="Mic Count"
-              value={String(room.maxMics || 20)}
-              onClick={() => canEdit && setMicOpen(true)}
-            />
-            <RPSRow
-              label="Mic permission"
-              value={micPermLabel}
-              onClick={() => canEdit && cycleMicPerm()}
-            />
-            <RPSRow
-              label="Country"
-              value={room.country || "Global"}
-              onClick={() => canEdit && setScreen("country")}
-            />
-            <RPSRow
-              label="Blocked list"
-              value={String((room.bannedUsers || []).length)}
-              onClick={() => setScreen("blocked")}
-            />
+            <RPSRow label="Mic Count" value={String(room.maxMics || 20)} onClick={() => canEdit && setMicOpen(true)} />
+            <RPSRow label="Mic permission" value={micPermLabel} onClick={() => canEdit && cycleMicPerm()} />
+            <RPSRow label="Country" value={room.country || "Global"} onClick={() => canEdit && setScreen("country")} />
+            <RPSRow label="Blocked list" value={String((room.bannedUsers || []).length)} onClick={() => setScreen("blocked")} />
           </div>
         </RPSFullScreen>
       )}
@@ -2736,9 +2202,7 @@ function RoomProfileSheetInline({
       {screen === "theme" && (
         <RPSFullScreen title="Room Theme" onBack={() => setScreen("settings")}>
           <div style={{ padding: 16 }}>
-            <p style={{ fontSize: 13, color: "#9ca3af", marginBottom: 20 }}>
-              Choose your room theme
-            </p>
+            <p style={{ fontSize: 13, color: "#9ca3af", marginBottom: 20 }}>Choose your room theme</p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               {ROOM_THEMES.map((t: any) => {
                 const sel = (room.theme || "galaxy") === t.id;
@@ -2753,26 +2217,13 @@ function RoomProfileSheetInline({
                       color: "white", textAlign: "left",
                     }}
                   >
-                    <div
-                      style={{
-                        height: 75, borderRadius: 12, marginBottom: 9,
-                        background: t.imageUrl
-                          ? `url(${t.imageUrl}) center/cover`
-                          : t.preview || "#333",
-                      }}
-                    />
-                    <div
-                      style={{
-                        display: "flex", justifyContent: "space-between",
-                        alignItems: "center", fontSize: 14,
-                      }}
-                    >
+                    <div style={{
+                      height: 75, borderRadius: 12, marginBottom: 9,
+                      background: t.imageUrl ? `url(${t.imageUrl}) center/cover` : t.preview || "#333",
+                    }} />
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 14 }}>
                       <span>{t.name}</span>
-                      {sel ? (
-                        <CheckCircle2 size={16} color="#fbbf24" />
-                      ) : (
-                        <Circle size={16} color="#6b7280" />
-                      )}
+                      {sel ? <CheckCircle2 size={16} color="#fbbf24" /> : <Circle size={16} color="#6b7280" />}
                     </div>
                   </button>
                 );
@@ -2785,9 +2236,7 @@ function RoomProfileSheetInline({
       {screen === "blocked" && (
         <RPSFullScreen title="Blocked list" onBack={() => setScreen("settings")}>
           <div style={{ padding: 16 }}>
-            <p style={{ fontSize: 12, color: "#9ca3af", marginBottom: 16 }}>
-              Banned members appear here.
-            </p>
+            <p style={{ fontSize: 12, color: "#9ca3af", marginBottom: 16 }}>Banned members appear here.</p>
             {(room.bannedUsers || []).length === 0 ? (
               <div style={{ textAlign: "center", padding: "60px 0", color: "#9ca3af" }}>
                 <UserX size={40} style={{ margin: "0 auto 16px" }} />
@@ -2796,36 +2245,15 @@ function RoomProfileSheetInline({
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 {(room.bannedUsers || []).map((uid) => (
-                  <div
-                    key={uid}
-                    style={{
-                      ...RPS.card, padding: 16,
-                      display: "flex", alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
+                  <div key={uid} style={{ ...RPS.card, padding: 16, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 500 }}>Member ID</div>
-                      <div
-                        style={{
-                          fontSize: 11, color: "#9ca3af", marginTop: 4,
-                          fontFamily: "monospace",
-                        }}
-                      >
-                        {uid.slice(0, 18)}...
-                      </div>
+                      <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 4, fontFamily: "monospace" }}>{uid}</div>
                     </div>
                     {isOwner && (
                       <button
-                        onClick={() => {
-                          unbanUser(room.id, uid);
-                          showToast("Member unbanned");
-                        }}
-                        style={{
-                          background: "#059669", color: "white", border: "none",
-                          padding: "8px 16px", borderRadius: 8,
-                          fontSize: 12, fontWeight: 600, cursor: "pointer",
-                        }}
+                        onClick={() => { unbanUser(room.id, uid); showToast("Member unbanned"); }}
+                        style={{ background: "#059669", color: "white", border: "none", padding: "8px 16px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                       >
                         Restore
                       </button>
@@ -2840,35 +2268,16 @@ function RoomProfileSheetInline({
 
       {screen === "country" && (
         <RPSFullScreen title="Country" onBack={() => setScreen("settings")}>
-          <div
-            style={{
-              padding: 16, display: "grid",
-              gridTemplateColumns: "repeat(2,1fr)", gap: 8,
-            }}
-          >
-            {[
-              "Global", "India", "Pakistan", "Bangladesh", "USA", "UK",
-              "UAE", "Saudi Arabia", "Indonesia", "Turkey", "Egypt", "Nigeria",
-            ].map((c) => (
+          <div style={{ padding: 16, display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
+            {["Global", "India", "Pakistan", "Bangladesh", "USA", "UK", "UAE", "Saudi Arabia", "Indonesia", "Turkey", "Egypt", "Nigeria"].map((c) => (
               <button
                 key={c}
-                onClick={() => {
-                  update({ country: c }, "Country updated");
-                  setScreen("settings");
-                }}
+                onClick={() => { update({ country: c }, "Country updated"); setScreen("settings"); }}
                 style={{
-                  padding: "12px 14px", borderRadius: 12,
-                  fontSize: 13, fontWeight: 600,
-                  border:
-                    (room.country || "Global") === c
-                      ? "1.5px solid #fbbf24"
-                      : "1px solid rgba(255,255,255,0.08)",
-                  background:
-                    (room.country || "Global") === c
-                      ? "rgba(251,191,36,0.15)"
-                      : "rgba(255,255,255,0.03)",
-                  color: (room.country || "Global") === c ? "#fbbf24" : "#fff",
-                  cursor: "pointer",
+                  padding: "12px 14px", borderRadius: 12, fontSize: 13, fontWeight: 600,
+                  border: (room.country || "Global") === c ? "1.5px solid #fbbf24" : "1px solid rgba(255,255,255,0.08)",
+                  background: (room.country || "Global") === c ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.03)",
+                  color: (room.country || "Global") === c ? "#fbbf24" : "#fff", cursor: "pointer",
                 }}
               >
                 {c}
@@ -2880,39 +2289,18 @@ function RoomProfileSheetInline({
 
       {micOpen && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMicOpen(false);
-          }}
-          style={{
-            position: "fixed", inset: 0, zIndex: 90,
-            background: "rgba(0,0,0,0.7)",
-          }}
+          onClick={(e) => { if (e.target === e.currentTarget) setMicOpen(false); }}
+          style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.7)" }}
         >
-          <div
-            style={{
-              position: "absolute", bottom: 0, left: "50%",
-              transform: "translateX(-50%)", width: "100%", maxWidth: 430,
-              background: "#252526", borderRadius: "22px 22px 0 0",
-              padding: 20, color: "white",
-            }}
-          >
+          <div style={{ position: "absolute", bottom: 0, left: "50%", transform: "translateX(-50%)", width: "100%", maxWidth: 430, background: "#252526", borderRadius: "22px 22px 0 0", padding: 20, color: "white" }}>
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
               <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.3)" }} />
             </div>
-            <div
-              style={{
-                display: "flex", justifyContent: "space-between",
-                alignItems: "center", marginBottom: 8,
-              }}
-            >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <h3 style={{ margin: 0, fontSize: 18 }}>Mic Count</h3>
-              <button onClick={() => setMicOpen(false)} style={RPS.iconBtn}>
-                <X size={16} />
-              </button>
+              <button onClick={() => setMicOpen(false)} style={RPS.iconBtn}><X size={16} /></button>
             </div>
-            <p style={{ fontSize: 12, color: "#9ca3af", marginBottom: 16 }}>
-              Select mic seats
-            </p>
+            <p style={{ fontSize: 12, color: "#9ca3af", marginBottom: 16 }}>Select mic seats</p>
             {[10, 15, 20].map((n) => {
               const sel = (room.maxMics || 20) === n;
               return (
@@ -2922,16 +2310,12 @@ function RoomProfileSheetInline({
                   style={{
                     width: "100%", background: "#3a3a3c", border: "none",
                     borderRadius: 12, padding: 16, marginBottom: 8,
-                    display: "flex", justifyContent: "space-between",
-                    alignItems: "center", color: "white", cursor: "pointer", fontSize: 15,
+                    display: "flex", justifyContent: "space-between", alignItems: "center",
+                    color: "white", cursor: "pointer", fontSize: 15,
                   }}
                 >
                   <span>{n} Mics</span>
-                  {sel ? (
-                    <CheckCircle2 size={18} color="#fbbf24" />
-                  ) : (
-                    <Circle size={18} color="#9ca3af" />
-                  )}
+                  {sel ? <CheckCircle2 size={18} color="#fbbf24" /> : <Circle size={18} color="#9ca3af" />}
                 </button>
               );
             })}
@@ -2940,19 +2324,8 @@ function RoomProfileSheetInline({
       )}
 
       {inputModal && (
-        <div
-          style={{
-            position: "fixed", inset: 0, zIndex: 95,
-            background: "rgba(0,0,0,0.7)", display: "flex",
-            alignItems: "center", justifyContent: "center", padding: 20,
-          }}
-        >
-          <div
-            style={{
-              width: "100%", maxWidth: 340, background: "#2c2c2e",
-              borderRadius: 16, padding: 20, color: "white",
-            }}
-          >
+        <div style={{ position: "fixed", inset: 0, zIndex: 95, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div style={{ width: "100%", maxWidth: 340, background: "#2c2c2e", borderRadius: 16, padding: 20, color: "white" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>{inputModal.title}</h3>
             <input
               autoFocus
@@ -2961,12 +2334,7 @@ function RoomProfileSheetInline({
               style={RPS.input}
             />
             <div style={{ display: "flex", gap: 12, marginTop: 20 }}>
-              <button
-                onClick={() => setInputModal(null)}
-                style={{ ...RPS.secondaryBtn, flex: 1 }}
-              >
-                Cancel
-              </button>
+              <button onClick={() => setInputModal(null)} style={{ ...RPS.secondaryBtn, flex: 1 }}>Cancel</button>
               <button
                 onClick={async () => {
                   await inputModal.onSubmit(inputModal.value.trim());
@@ -2984,72 +2352,36 @@ function RoomProfileSheetInline({
   );
 }
 
-function RPSFullScreen({
-  title, onBack, children,
-}: {
-  title: string; onBack: () => void; children: React.ReactNode;
-}) {
+function RPSFullScreen({ title, onBack, children }: { title: string; onBack: () => void; children: React.ReactNode }) {
   return (
-    <div
-      style={{
-        position: "fixed", top: 0, bottom: 0, left: "50%",
-        transform: "translateX(-50%)", width: "100%", maxWidth: 430,
-        background: "#1c1c1e", zIndex: 70, display: "flex",
-        flexDirection: "column", color: "white",
-      }}
-    >
-      <div
-        style={{
-          position: "relative", display: "flex", alignItems: "center",
-          justifyContent: "center", padding: "14px 16px",
-          borderBottom: "1px solid rgba(255,255,255,0.06)",
-        }}
-      >
-        <button
-          onClick={onBack}
-          style={{ ...RPS.iconBtn, position: "absolute", left: 16 }}
-        >
+    <div style={{ position: "fixed", top: 0, bottom: 0, left: "50%", transform: "translateX(-50%)", width: "100%", maxWidth: 430, background: "#1c1c1e", zIndex: 70, display: "flex", flexDirection: "column", color: "white" }}>
+      <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", padding: "14px 16px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+        <button onClick={onBack} style={{ ...RPS.iconBtn, position: "absolute", left: 16 }}>
           <ArrowLeft size={20} />
         </button>
         <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>{title}</h2>
       </div>
-      <div
-        style={{
-          flex: 1, overflowY: "auto", display: "flex",
-          flexDirection: "column", gap: 12, padding: 12,
-        }}
-      >
+      <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 12, padding: 12 }}>
         {children}
       </div>
     </div>
   );
 }
 
-function RPSRow({
-  label, value, onClick,
-}: {
-  label: string; value?: string; onClick?: () => void;
-}) {
+function RPSRow({ label, value, onClick }: { label: string; value?: string; onClick?: () => void }) {
   return (
     <button
       onClick={onClick}
       disabled={!onClick}
       style={{
-        width: "100%", padding: 16, display: "flex",
-        justifyContent: "space-between", alignItems: "center",
-        background: "transparent", border: "none", color: "white",
+        width: "100%", padding: 16, display: "flex", justifyContent: "space-between",
+        alignItems: "center", background: "transparent", border: "none", color: "white",
         borderBottom: "1px solid rgba(255,255,255,0.06)",
-        cursor: onClick ? "pointer" : "default",
-        fontSize: 15, textAlign: "left",
+        cursor: onClick ? "pointer" : "default", fontSize: 15, textAlign: "left",
       }}
     >
       <span>{label}</span>
-      <span
-        style={{
-          display: "flex", alignItems: "center", gap: 8,
-          color: "#9ca3af", fontSize: 14,
-        }}
-      >
+      <span style={{ display: "flex", alignItems: "center", gap: 8, color: "#9ca3af", fontSize: 14 }}>
         {value && <span>{value}</span>}
         {onClick && <ChevronRight size={14} color="#6b7280" />}
       </span>
@@ -3060,17 +2392,8 @@ function RPSRow({
 function RPSSection({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div>
-      <div
-        style={{
-          display: "flex", alignItems: "center", gap: 8,
-          fontSize: 15, fontWeight: 500,
-        }}
-      >
-        <span
-          style={{
-            width: 6, height: 6, borderRadius: "50%", background: "#fbbf24",
-          }}
-        />
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 500 }}>
+        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fbbf24" }} />
         {title}
       </div>
       <div style={{ marginTop: 12, paddingLeft: 14 }}>{children}</div>
@@ -3078,43 +2401,38 @@ function RPSSection({ title, children }: { title: string; children?: React.React
   );
 }
 
-function RPSMemberRow({ m, crown }: { m: any; crown?: boolean }) {
-  const id = m.uid || "";
+/* 🆕 RPSMemberRow: shows numeric room ID for owner instead of random uid text */
+function RPSMemberRow({
+  m, crown, numericId,
+}: {
+  m: any; crown?: boolean; numericId?: string;
+}) {
+  const rawId = m.uid || "";
   const name = m.name || "Member";
   const avatarUrl = getSafeAvatarUrl(m.avatar);
+  const displayId = numericId || rawId.slice(0, 8);
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
-      <div
-        style={{
-          width: 44, height: 44, borderRadius: "50%",
-          background: "linear-gradient(135deg,#1d4ed8,#6d28d9)",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          overflow: "hidden", fontWeight: 700,
-        }}
-      >
+      <div style={{
+        width: 44, height: 44, borderRadius: "50%",
+        background: "linear-gradient(135deg,#1d4ed8,#6d28d9)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        overflow: "hidden", fontWeight: 700,
+      }}>
         {isValidImgUrl(avatarUrl) ? (
-          <img
-            src={avatarUrl}
-            alt=""
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
+          <img src={avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
           name.slice(0, 2).toUpperCase()
         )}
       </div>
       <div>
-        <div
-          style={{
-            fontSize: 14, fontWeight: 500,
-            display: "flex", alignItems: "center", gap: 6,
-          }}
-        >
+        <div style={{ fontSize: 14, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
           {crown && <Crown size={14} color="#fbbf24" />}
           {name}
         </div>
         <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>
-          ID: {id.slice(0, 8)}
+          ID: {displayId}
         </div>
       </div>
     </div>
@@ -3122,15 +2440,11 @@ function RPSMemberRow({ m, crown }: { m: any; crown?: boolean }) {
 }
 
 function RPSEmpty({ text }: { text: string }) {
-  return (
-    <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 10 }}>{text}</div>
-  );
+  return <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 10 }}>{text}</div>;
 }
 
 const RPS = {
-  backdrop: {
-    position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 40,
-  } as React.CSSProperties,
+  backdrop: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 40 } as React.CSSProperties,
   sheet: {
     position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
     width: "100%", maxWidth: 430, height: "78%",
@@ -3138,9 +2452,7 @@ const RPS = {
     zIndex: 50, display: "flex", flexDirection: "column",
     borderTop: "1px solid rgba(255,255,255,0.1)", color: "white",
   } as React.CSSProperties,
-  card: {
-    background: "#2c2c2e", borderRadius: 16, overflow: "hidden",
-  } as React.CSSProperties,
+  card: { background: "#2c2c2e", borderRadius: 16, overflow: "hidden" } as React.CSSProperties,
   iconBtn: {
     width: 36, height: 36, borderRadius: 10,
     background: "rgba(255,255,255,0.06)", border: "none",
