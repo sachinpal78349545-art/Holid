@@ -1,338 +1,125 @@
-import React, { useEffect, useRef, useState } from "react";
-import { get, ref as dbRef } from "firebase/database";
+import React, { useState, useEffect } from "react";
+import { ChevronDown } from "lucide-react";
+import { ref, onValue, off } from "firebase/database";
 import { db } from "../../lib/firebase";
-import { STORE_ITEMS } from "../../lib/storeService";
-import { X } from "lucide-react";
+import { LiveGift } from "./giftTypes";
 
-export interface GiftItem {
-  id?: string;
-  emoji: string;
+const TABS = ["Backpack", "Gift", "Intimacy", "VIP", "PK"];
+const BANNER_NUMS = [59, 79, 99, 199, 299];
+const GIFT_COMBOS = [1, 10, 50, 100];
+
+export function formatCoins(n: number): string {
+  const val = Number(n) || 0;
+  if (val >= 1_000_000) {
+    const m = val / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  if (val >= 1_000) {
+    const k = val / 1_000;
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}K`;
+  }
+  return String(val);
+}
+
+interface RecipientOption {
+  uid: string;
   name: string;
-  cost: number;
+  avatar?: string;
 }
 
-const DEFAULT_GIFTS: GiftItem[] = [
-  { id: "rose", emoji: "🌹", name: "Rose", cost: 100 },
-  { id: "heart", emoji: "💖", name: "Love", cost: 150 },
-  { id: "teddy", emoji: "🧸", name: "Teddy", cost: 300 },
-  { id: "cake", emoji: "🎂", name: "Cake", cost: 500 },
-  { id: "diamond", emoji: "💎", name: "Diamond", cost: 1000 },
-  { id: "crown", emoji: "👑", name: "Crown", cost: 1500 },
-  { id: "rocket", emoji: "🚀", name: "Rocket", cost: 2000 },
-  { id: "sportscar", emoji: "🏎️", name: "Super Car", cost: 5000 },
-];
-
-function normalizeGiftList(raw: any): GiftItem[] {
-  if (!raw) return [];
-  const arr = Array.isArray(raw) ? raw : Object.values(raw);
-  const out: GiftItem[] = [];
-  arr.forEach((g: any) => {
-    if (!g || g.enabled === false || g.disabled === true) return;
-    const emoji = g.emoji || g.icon || g.symbol || "";
-    const name = g.name || g.title || "Gift";
-    const cost = Number(g.cost ?? g.price ?? g.coins ?? 100);
-    if (emoji) {
-      out.push({
-        id: g.id || String(g.name || emoji),
-        emoji,
-        name,
-        cost: isNaN(cost) ? 100 : cost,
-      });
-    }
-  });
-  return out;
+interface GiftPanelProps {
+  userCoins: number;
+  recipients?: RecipientOption[];
+  defaultTargetUid?: string | "all";
+  onSendGift: (gift: LiveGift, combo: number, targetUid: string | "all") => void;
+  onClose: () => void;
 }
 
-export function useGiftsCatalog() {
-  const [gifts, setGifts] = useState<GiftItem[]>(DEFAULT_GIFTS);
+export default function GiftPanel({
+  userCoins,
+  recipients = [],
+  defaultTargetUid,
+  onSendGift,
+  onClose,
+}: GiftPanelProps) {
+  const [activeTab, setActiveTab] = useState("Gift");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [combo, setCombo] = useState(1);
+  const [comboOpen, setComboOpen] = useState(false);
+  const [liveGifts, setLiveGifts] = useState<LiveGift[]>([]);
+  const [giftsLoading, setGiftsLoading] = useState(true);
+
+  // Recipient: "all" or specific uid (default Host/first)
+  const [targetUid, setTargetUid] = useState<string | "all">(
+    defaultTargetUid || (recipients[0]?.uid ?? "all")
+  );
+  const [targetOpen, setTargetOpen] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const paths = ["appConfig/gifts", "appConfig/store/gifts", "gifts"];
-        for (const p of paths) {
-          const snap = await get(dbRef(db, p));
-          if (snap.exists()) {
-            const list = normalizeGiftList(snap.val());
-            if (list.length > 0) {
-              if (active) setGifts(list);
-              return;
-            }
-          }
+    if (defaultTargetUid) setTargetUid(defaultTargetUid);
+  }, [defaultTargetUid]);
+
+  useEffect(() => {
+    const id = "gift-premium-animation-sheet";
+    if (!document.getElementById(id)) {
+      const s = document.createElement("style");
+      s.id = id;
+      s.innerText = `
+        @keyframes premiumGiftGlow {
+          0%   { transform:scale(1);    box-shadow:0 0 4px rgba(139,92,246,0.2);  border-color:rgba(255,255,255,0.06); }
+          50%  { transform:scale(1.03); box-shadow:0 0 16px rgba(236,72,153,0.5),inset 0 0 8px rgba(124,58,237,0.3); border-color:#f472b6; }
+          100% { transform:scale(1);    box-shadow:0 0 4px rgba(139,92,246,0.2);  border-color:rgba(255,255,255,0.06); }
         }
-        const storeGifts = STORE_ITEMS.filter(
-          (i: any) => i.category === "gift" || i.category === "gifts"
-        );
-        const list = normalizeGiftList(storeGifts);
-        if (active && list.length > 0) setGifts(list);
-      } catch {
-        // fallback defaults
-      }
-    })();
-    return () => {
-      active = false;
-    };
+        .premium-gift-selected { animation:premiumGiftGlow 2s infinite ease-in-out !important; }
+      `;
+      document.head.appendChild(s);
+    }
   }, []);
 
-  return gifts;
-}
+  useEffect(() => {
+    const r = ref(db, "appConfig/gifts");
+    const unsub = onValue(
+      r,
+      (snap) => {
+        if (snap.exists()) {
+          const val = snap.val() as Record<string, LiveGift>;
+          const list = Object.values(val)
+            .filter((g) => g && g.enabled !== false)
+            .map((g: any, idx) => ({
+              ...g,
+              id: g.id || `gift_${idx}`,
+              emoji: g.emoji || g.icon || "🎁",
+              name: g.name || g.title || "Gift",
+              cost: Number(g.cost ?? g.price ?? 100),
+              url: g.url || g.imageUrl || g.svg || "",
+            }))
+            .sort((a, b) => a.cost - b.cost);
+          setLiveGifts(list);
+        } else {
+          setLiveGifts([]);
+        }
+        setGiftsLoading(false);
+      },
+      () => setGiftsLoading(false)
+    );
+    return () => off(r, "value", unsub);
+  }, []);
 
-/* ───────── Gift Animations Hook ───────── */
+  const selectedGift = liveGifts.find((g) => g.id === selectedId);
+  const selectedRecipient =
+    targetUid === "all"
+      ? { uid: "all", name: "All" }
+      : recipients.find((r) => r.uid === targetUid) || { uid: targetUid, name: "Host" };
 
-export interface GiftFlyState {
-  emoji: string;
-  label: string;
-}
-export interface FloatItem {
-  id: number;
-  item: string;
-  x: number;
-  big?: boolean;
-}
-export interface SeatFloatItem {
-  id: number;
-  emoji: string;
-  left: number;
-  top: number;
-}
-export interface GiftAnimationState {
-  giftFly: GiftFlyState | null;
-  giftMarquee: string | null;
-  floats: FloatItem[];
-  seatFloats: SeatFloatItem[];
-}
-
-export function useGiftAnimations(userUid?: string) {
-  const [giftFly, setGiftFly] = useState<GiftFlyState | null>(null);
-  const [giftMarquee, setGiftMarquee] = useState<string | null>(null);
-  const [floats, setFloats] = useState<FloatItem[]>([]);
-  const [seatFloats, setSeatFloats] = useState<SeatFloatItem[]>([]);
-  const floatId = useRef(0);
-
-  const spawnFloat = (item: string, big = false) => {
-    const id = floatId.current++;
-    const x = 10 + Math.random() * 60;
-    setFloats((prev) => [...prev, { id, item, x, big }]);
-    setTimeout(() => setFloats((prev) => prev.filter((f) => f.id !== id)), big ? 3200 : 2800);
+  const handleSend = () => {
+    if (!selectedGift) return;
+    const total = selectedGift.cost * combo;
+    if (userCoins < total) return;
+    onSendGift(selectedGift, combo, targetUid);
+    onClose();
   };
 
-  // Emoji rises specifically from the user's seat
-  const spawnFloatAtSeat = (emoji: string) => {
-    const seatEls = document.querySelectorAll<HTMLElement>("[data-seat-uid]");
-    let target: HTMLElement | null = null;
-
-    seatEls.forEach((el) => {
-      if (userUid && el.dataset.seatUid === userUid) target = el;
-    });
-
-    if (!target) {
-      // User not on seat -> fallback to normal float
-      spawnFloat(emoji);
-      return;
-    }
-
-    const r = (target as HTMLElement).getBoundingClientRect();
-    const left = r.left + r.width / 2;
-    const top = r.top + r.height / 2;
-
-    const id = floatId.current++;
-    setSeatFloats((prev) => [...prev, { id, emoji, left, top }]);
-    setTimeout(() => setSeatFloats((prev) => prev.filter((f) => f.id !== id)), 2200);
-  };
-
-  const triggerGift = (
-    gift: { emoji: string; name: string },
-    combo: number,
-    recipientName: string
-  ) => {
-    const comboLabel = combo > 1 ? ` x${combo}` : "";
-    setGiftFly({ emoji: gift.emoji, label: `${gift.name}${comboLabel}` });
-    setGiftMarquee(`Hi sent ${gift.emoji} ${gift.name}${comboLabel} to ${recipientName}`);
-    setTimeout(() => setGiftFly(null), 2400);
-    setTimeout(() => setGiftMarquee(null), 3600);
-
-    const floatCount = Math.min(combo * 3, 15);
-    for (let i = 0; i < floatCount; i++) {
-      setTimeout(() => spawnFloat(gift.emoji, true), i * 200);
-    }
-  };
-
-  const triggerReaction = (emoji: string) => {
-    spawnFloatAtSeat(emoji);
-  };
-
-  const state: GiftAnimationState = {
-    giftFly,
-    giftMarquee,
-    floats,
-    seatFloats,
-  };
-
-  return {
-    state,
-    spawnFloat,
-    spawnFloatAtSeat,
-    triggerGift,
-    triggerReaction,
-  };
-}
-
-export function GiftVisuals({
-  giftFly,
-  giftMarquee,
-  floats,
-  seatFloats,
-}: GiftAnimationState) {
-  return (
-    <>
-      {floats.map((f) => (
-        <div
-          key={f.id}
-          style={{
-            position: "fixed",
-            bottom: "42%",
-            right: `${f.x}%`,
-            fontSize: f.big ? 52 : 38,
-            zIndex: 500,
-            pointerEvents: "none",
-            animation: "emojiFloat 2.8s ease-out forwards",
-          }}
-        >
-          {f.item}
-        </div>
-      ))}
-
-      {giftFly && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 1500,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "none",
-          }}
-        >
-          <div
-            style={{
-              animation: "flyGift 2.4s forwards ease-out",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-            }}
-          >
-            <span
-              style={{
-                fontSize: 78,
-                filter: "drop-shadow(0 0 25px rgba(255,215,0,0.9))",
-              }}
-            >
-              {giftFly.emoji}
-            </span>
-            <span
-              style={{
-                color: "#fcd34d",
-                fontWeight: 900,
-                fontSize: 14,
-                marginTop: 4,
-                textShadow: "0 1px 4px #000",
-              }}
-            >
-              {giftFly.label}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {giftMarquee && (
-        <div
-          style={{
-            position: "fixed",
-            top: 90,
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 1400,
-            width: "calc(100% - 28px)",
-            maxWidth: 440,
-            background:
-              "linear-gradient(90deg, rgba(107,33,168,0.95), rgba(162,28,175,0.9), rgba(67,56,202,0.95))",
-            border: "1px solid rgba(252,211,77,0.7)",
-            borderRadius: 999,
-            padding: "6px 14px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            boxShadow: "0 6px 20px rgba(0,0,0,0.5)",
-            animation: "bannerSlide 3.5s forwards ease-in-out",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}>
-            <span style={{ fontSize: 16 }}>🎁</span>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                color: "#fff",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {giftMarquee}
-            </span>
-          </div>
-          <span
-            style={{
-              fontSize: 10,
-              background: "#fbbf24",
-              color: "#000",
-              fontWeight: 900,
-              padding: "2px 6px",
-              borderRadius: 999,
-            }}
-          >
-            LIVE
-          </span>
-        </div>
-      )}
-
-      {seatFloats.map((f) => (
-        <div
-          key={f.id}
-          style={{
-            position: "fixed",
-            left: f.left,
-            top: f.top,
-            zIndex: 1600,
-            pointerEvents: "none",
-            fontSize: 30,
-            transform: "translate(-50%, -50%)",
-            animation: "seatFloatRise 2.2s ease-out forwards",
-            filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.6))",
-          }}
-        >
-          {f.emoji}
-        </div>
-      ))}
-    </>
-  );
-}
-
-/* ───────── Compact Gift Bottom Panel ───────── */
-
-export function GiftPanel({
-  open,
-  onClose,
-  onSelectGift,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSelectGift: (gift: GiftItem) => void;
-}) {
-  const gifts = useGiftsCatalog();
-  if (!open) return null;
+  const formattedBalance = formatCoins(userCoins);
 
   return (
     <div
@@ -342,8 +129,8 @@ export function GiftPanel({
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 1600,
-        background: "rgba(0,0,0,0.55)",
+        zIndex: 1500,
+        background: "rgba(0,0,0,0.45)",
         display: "flex",
         alignItems: "flex-end",
         justifyContent: "center",
@@ -355,101 +142,471 @@ export function GiftPanel({
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "100%",
-          background: "#171426",
-          borderTopLeftRadius: 20,
-          borderTopRightRadius: 20,
-          borderTop: "1px solid rgba(255,255,255,0.12)",
-          padding: "12px 14px 18px",
-          maxHeight: "44vh",
-          display: "flex",
-          flexDirection: "column",
+          background: "rgba(18,10,36,0.98)",
+          backdropFilter: "blur(20px)",
+          borderTopLeftRadius: 24,
+          borderTopRightRadius: 24,
+          borderTop: "1px solid rgba(236,72,153,0.25)",
+          padding: "14px 12px 20px",
+          boxShadow: "0 -10px 30px rgba(0,0,0,0.5)",
           color: "#fff",
           animation: "slideUp 0.22s ease",
         }}
       >
+        {/* Header: coins (formatted) + tabs */}
         <div
           style={{
-            width: 38,
-            height: 4,
-            borderRadius: 2,
-            background: "rgba(255,255,255,0.25)",
-            margin: "0 auto 10px",
+            display: "flex",
+            alignItems: "center",
+            marginBottom: 10,
+            justifyContent: "space-between",
+            gap: 8,
           }}
-        />
+        >
+          <div
+            style={{
+              fontSize: 13,
+              color: "#38bdf8",
+              fontWeight: 800,
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              background: "rgba(56,189,248,0.1)",
+              border: "1px solid rgba(56,189,248,0.25)",
+              padding: "4px 10px",
+              borderRadius: 999,
+              flexShrink: 0,
+            }}
+          >
+            <span>💎 {formattedBalance}</span>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              gap: 12,
+              overflowX: "auto",
+              whiteSpace: "nowrap",
+              paddingBottom: 2,
+              flex: 1,
+              justifyContent: "flex-end",
+            }}
+          >
+            {TABS.map((t) => (
+              <button
+                key={t}
+                onClick={() => setActiveTab(t)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  color: activeTab === t ? "#fff" : "rgba(255,255,255,0.4)",
+                  position: "relative",
+                  padding: "2px 4px",
+                  transition: "color 0.2s",
+                }}
+              >
+                {t}
+                {activeTab === t && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: -4,
+                      left: 0,
+                      right: 0,
+                      height: 2,
+                      background: "linear-gradient(90deg,#ec4899,#8b5cf6)",
+                      borderRadius: 1,
+                    }}
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* VIP banner */}
+        <div
+          style={{
+            background:
+              "linear-gradient(90deg,rgba(236,72,153,0.15),rgba(124,58,237,0.15))",
+            borderRadius: 12,
+            padding: "5px 10px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 10,
+            border: "1px solid rgba(255,255,255,0.05)",
+          }}
+        >
+          <span style={{ fontSize: 11, color: "#f472b6", fontWeight: 700 }}>
+            🎁 VIP Store Gifts Enabled
+          </span>
+          <div style={{ display: "flex", gap: 5 }}>
+            {BANNER_NUMS.map((n) => (
+              <div
+                key={n}
+                style={{
+                  background: "rgba(255,255,255,0.08)",
+                  borderRadius: 10,
+                  fontSize: 9,
+                  padding: "2px 5px",
+                  color: "#c4b5fd",
+                }}
+              >
+                {n}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 6-column Gift Grid */}
+        {activeTab === "Gift" ? (
+          giftsLoading ? (
+            <div
+              style={{
+                height: 120,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "rgba(255,255,255,0.3)",
+                fontSize: 12,
+              }}
+            >
+              Loading gifts…
+            </div>
+          ) : liveGifts.length === 0 ? (
+            <div
+              style={{
+                height: 120,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "rgba(255,255,255,0.3)",
+                fontSize: 12,
+              }}
+            >
+              No gifts available
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+                gap: 6,
+                marginBottom: 12,
+                maxHeight: 196,
+                overflowY: "auto",
+                padding: "2px 1px",
+              }}
+            >
+              {liveGifts.map((g: any) => {
+                const sel = selectedId === g.id;
+                const hasImg = typeof g.url === "string" && g.url.trim().length > 0;
+                return (
+                  <div
+                    key={g.id}
+                    onClick={() => setSelectedId(g.id)}
+                    className={sel ? "premium-gift-selected" : ""}
+                    style={{
+                      background: sel
+                        ? "rgba(236,72,153,0.1)"
+                        : "rgba(255,255,255,0.035)",
+                      border: `1px solid ${
+                        sel ? "rgba(236,72,153,0.45)" : "rgba(255,255,255,0.06)"
+                      }`,
+                      borderRadius: 12,
+                      padding: "6px 2px",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      cursor: "pointer",
+                      transition: "all 0.2s",
+                      position: "relative",
+                      minWidth: 0,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        marginBottom: 3,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {hasImg ? (
+                        <img
+                          src={g.url}
+                          alt={g.name}
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "contain",
+                          }}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: 26 }}>{g.emoji}</span>
+                      )}
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 8.5,
+                        color: "rgba(255,255,255,0.85)",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        width: "100%",
+                        textAlign: "center",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {g.name}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 8.5,
+                        color: "#ffb703",
+                        fontWeight: 800,
+                      }}
+                    >
+                      💎 {g.cost}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : (
+          <div
+            style={{
+              height: 120,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "rgba(255,255,255,0.3)",
+              fontSize: 12,
+            }}
+          >
+            Empty Content Stream
+          </div>
+        )}
+
+        {/* Footer: recipient (All + users) + combo + send */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            marginBottom: 10,
-          }}
-        >
-          <span style={{ fontSize: 14, fontWeight: 800, color: "#fcd34d" }}>
-            🎁 Send Gift
-          </span>
-          <button
-            onClick={onClose}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.1)",
-              border: "none",
-              color: "#fff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-            }}
-          >
-            <X size={15} />
-          </button>
-        </div>
-
-        <div
-          style={{
-            overflowY: "auto",
-            display: "grid",
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            borderTop: "1px solid rgba(255,255,255,0.06)",
+            paddingTop: 10,
             gap: 8,
-            paddingBottom: 4,
           }}
         >
-          {gifts.map((g, idx) => (
+          {/* Recipient selector with ALL option */}
+          <div style={{ position: "relative" }}>
             <button
-              key={g.id || idx}
-              onClick={() => onSelectGift(g)}
+              onClick={() => {
+                setTargetOpen((v) => !v);
+                setComboOpen(false);
+              }}
               style={{
-                background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.1)",
-                borderRadius: 14,
-                padding: "10px 4px",
                 display: "flex",
-                flexDirection: "column",
                 alignItems: "center",
-                gap: 3,
+                gap: 5,
+                background: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.12)",
+                padding: "5px 10px",
+                borderRadius: 20,
                 cursor: "pointer",
                 color: "#fff",
               }}
             >
-              <span style={{ fontSize: 28, lineHeight: 1 }}>{g.emoji}</span>
-              <span
+              <div
                 style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  maxWidth: "100%",
+                  width: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  background:
+                    targetUid === "all"
+                      ? "linear-gradient(135deg,#ec4899,#8b5cf6)"
+                      : "#ec4899",
+                  fontSize: 9,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#fff",
+                  fontWeight: 800,
                 }}
               >
-                {g.name}
+                {targetUid === "all" ? "ALL" : (selectedRecipient.name || "H").slice(0, 1).toUpperCase()}
+              </div>
+              <span style={{ fontSize: 11, fontWeight: 700, maxWidth: 74, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {targetUid === "all" ? "All" : selectedRecipient.name}
               </span>
-              <span style={{ fontSize: 10, color: "#fbbf24", fontWeight: 800 }}>
-                🪙 {g.cost}
-              </span>
+              <ChevronDown size={12} color="rgba(255,255,255,0.5)" />
             </button>
-          ))}
+
+            {targetOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  bottom: 36,
+                  left: 0,
+                  minWidth: 150,
+                  maxHeight: 180,
+                  overflowY: "auto",
+                  background: "#1e1b4b",
+                  borderRadius: 12,
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  display: "flex",
+                  flexDirection: "column",
+                  zIndex: 1600,
+                  boxShadow: "0 -6px 20px rgba(0,0,0,0.5)",
+                }}
+              >
+                <button
+                  onClick={() => {
+                    setTargetUid("all");
+                    setTargetOpen(false);
+                  }}
+                  style={{
+                    padding: "8px 12px",
+                    background:
+                      targetUid === "all"
+                        ? "rgba(236,72,153,0.25)"
+                        : "transparent",
+                    border: "none",
+                    color: "#fcd34d",
+                    fontSize: 11,
+                    fontWeight: 800,
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  🌍 All (Everyone)
+                </button>
+                {recipients.map((r) => (
+                  <button
+                    key={r.uid}
+                    onClick={() => {
+                      setTargetUid(r.uid);
+                      setTargetOpen(false);
+                    }}
+                    style={{
+                      padding: "8px 12px",
+                      background:
+                        targetUid === r.uid
+                          ? "rgba(236,72,153,0.25)"
+                          : "transparent",
+                      border: "none",
+                      color: "#fff",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      textAlign: "left",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {r.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, position: "relative" }}>
+            <button
+              onClick={() => {
+                setComboOpen((v) => !v);
+                setTargetOpen(false);
+              }}
+              style={{
+                background: "rgba(255,255,255,0.05)",
+                border: "1px solid rgba(255,255,255,0.1)",
+                color: "#fff",
+                borderRadius: 20,
+                padding: "5px 10px",
+                fontSize: 12,
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                cursor: "pointer",
+              }}
+            >
+              <span>x{combo}</span>
+              <ChevronDown size={12} />
+            </button>
+
+            {comboOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  bottom: 36,
+                  right: 70,
+                  background: "#1e1b4b",
+                  borderRadius: 10,
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  display: "flex",
+                  flexDirection: "column",
+                  overflow: "hidden",
+                  zIndex: 1600,
+                }}
+              >
+                {GIFT_COMBOS.map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => {
+                      setCombo(c);
+                      setComboOpen(false);
+                    }}
+                    style={{
+                      padding: "6px 16px",
+                      background: combo === c ? "rgba(236,72,153,0.25)" : "none",
+                      border: "none",
+                      color: "#fff",
+                      fontSize: 11,
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    x{c}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              onClick={handleSend}
+              disabled={!selectedGift}
+              style={{
+                background: selectedGift
+                  ? "linear-gradient(90deg,#db2777,#7c3aed)"
+                  : "rgba(255,255,255,0.1)",
+                color: "#fff",
+                fontWeight: 700,
+                fontSize: 13,
+                border: "none",
+                padding: "7px 20px",
+                borderRadius: 20,
+                cursor: selectedGift ? "pointer" : "not-allowed",
+                boxShadow: selectedGift
+                  ? "0 4px 12px rgba(124,58,237,0.35)"
+                  : "none",
+                opacity: selectedGift ? 1 : 0.5,
+              }}
+            >
+              Send
+            </button>
+          </div>
         </div>
       </div>
     </div>
