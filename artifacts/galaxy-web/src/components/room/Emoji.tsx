@@ -1,10 +1,65 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Smile } from "lucide-react";
+import { get, ref as dbRef } from "firebase/database";
+import { db } from "../../lib/firebase";
+import { STORE_ITEMS } from "../../lib/storeService";
 
-export const EMOJIS = [
+export const DEFAULT_EMOJIS = [
   "❤️", "🔥", "✨", "😂", "🎵", "👏",
   "🌟", "💯", "🚀", "😍", "🎉", "💎",
+  "😘", "😎", "🥰", "👍", "🙏", "💖",
+  "🌸", "⚡", "👑", "🎁", "🌹", "🤩",
 ];
+
+function normalizeEmojiList(raw: any): string[] {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : Object.values(raw);
+  const out: string[] = [];
+  arr.forEach((item: any) => {
+    if (!item) return;
+    if (typeof item === "string") {
+      out.push(item);
+    } else if (typeof item === "object") {
+      if (item.enabled === false || item.disabled === true) return;
+      const e = item.emoji || item.icon || item.symbol || "";
+      if (e) out.push(String(e));
+    }
+  });
+  return out;
+}
+
+export function useEmojisCatalog() {
+  const [emojis, setEmojis] = useState<string[]>(DEFAULT_EMOJIS);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const paths = ["appConfig/emojis", "appConfig/store/emojis", "emojis"];
+        for (const p of paths) {
+          const snap = await get(dbRef(db, p));
+          if (snap.exists()) {
+            const list = normalizeEmojiList(snap.val());
+            if (list.length > 0) {
+              if (active) setEmojis(list);
+              return;
+            }
+          }
+        }
+        const storeEmojis = STORE_ITEMS.filter(
+          (i: any) => i.category === "emoji" || i.category === "emojis"
+        );
+        const list = normalizeEmojiList(storeEmojis);
+        if (active && list.length > 0) setEmojis(list);
+      } catch {}
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return emojis;
+}
 
 export function EmojiButton({
   active,
@@ -43,6 +98,7 @@ export function EmojiPicker({
   open: boolean;
   onPick: (emoji: string) => void;
 }) {
+  const emojis = useEmojisCatalog();
   if (!open) return null;
 
   return (
@@ -52,8 +108,10 @@ export function EmojiPicker({
         bottom: 74,
         left: "50%",
         transform: "translateX(-50%)",
-        width: 250,
-        zIndex: 1100,
+        width: 276,
+        maxHeight: 196,
+        overflowY: "auto",
+        zIndex: 1450,
         background: "#14283efb",
         backdropFilter: "blur(18px)",
         border: "1px solid rgba(255,255,255,0.2)",
@@ -69,18 +127,21 @@ export function EmojiPicker({
           justifyContent: "center",
         }}
       >
-        {EMOJIS.map((e) => (
+        {emojis.map((e, idx) => (
           <button
-            key={e}
+            key={`${e}_${idx}`}
             onClick={() => onPick(e)}
             style={{
-              width: 40,
-              height: 40,
+              width: 38,
+              height: 38,
               background: "rgba(255,255,255,0.08)",
               border: "none",
               borderRadius: 10,
-              fontSize: 22,
+              fontSize: 20,
               cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
             {e}
