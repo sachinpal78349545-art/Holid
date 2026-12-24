@@ -9,6 +9,13 @@ export interface LiveGift {
   enabled?: boolean;
 }
 
+export interface GiftRecipient {
+  uid: string;
+  name: string;
+  avatar?: string;
+  seatIndex?: number;
+}
+
 export interface GiftAnimState {
   emoji: string;
   giftName: string;
