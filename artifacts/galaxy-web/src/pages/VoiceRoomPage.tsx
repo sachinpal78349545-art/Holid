@@ -36,8 +36,8 @@ import {
 import RoomHeader from "../components/room/RoomHeader";
 import { useGiftAnimations, GiftVisuals } from "../components/room/Gift";
 import { EmojiButton, EmojiPicker } from "../components/room/Emoji";
-import GiftPanel from "../components/room/GiftPanel";
-import type { LiveGift } from "../components/room/giftTypes";
+import GiftPanel from "../components/gifts/GiftPanel";
+import type { LiveGift } from "../components/gifts/giftTypes";
 
 export function cleanName(name: string | undefined): string {
   if (!name) return "User";
