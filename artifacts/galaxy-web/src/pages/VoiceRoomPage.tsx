@@ -35,7 +35,7 @@ import {
 
 // ✅ Correct paths (GiftPanel & giftTypes are in components/gifts)
 import RoomHeader from "../components/room/RoomHeader";
-import { useGiftAnimations, GiftVisuals } from "../components/room/Gift";
+import { useGiftAnimations, GiftVisuals } from "../components/gifts/GiftAnimation";
 import { EmojiButton, EmojiPicker } from "../components/room/Emoji";
 import GiftPanel from "../components/gifts/GiftPanel";
 import type { LiveGift } from "../components/gifts/giftTypes";
