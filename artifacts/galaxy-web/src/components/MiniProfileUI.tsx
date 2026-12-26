@@ -1,18 +1,30 @@
 // src/components/MiniProfileUI.tsx
-// Mini Profile Bottom Sheet – protruding avatar + clean compact card
+// Mini Profile Bottom Sheet – tall sheet + badges + no crown/leaves/hearts
 import React, { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 
+export interface MiniProfileBadge {
+  label: string;
+  icon?: string;
+  bg?: string;
+  color?: string;
+  border?: string;
+}
+
 export interface MiniProfileUser {
   id: string;
+  numericId?: string | number;
   name: string;
   avatar: string;
+  avatarFrame?: string;
   age?: number;
   gender?: string;
   level?: number;
   role?: string;
   followersCount?: number;
   isFollowing?: boolean;
+  badges?: Array<string | MiniProfileBadge>;
+  rankLabel?: string;
 }
 
 export interface MiniProfileUIProps {
@@ -63,6 +75,36 @@ const GiftIcon: React.FC = () => (
   </svg>
 );
 
+function normalizeBadges(
+  badges?: Array<string | MiniProfileBadge>
+): MiniProfileBadge[] {
+  if (!badges || badges.length === 0) return [];
+  return badges.map((b) => {
+    if (typeof b === "string") {
+      const isVip = /svip|vip/i.test(b);
+      return {
+        label: b,
+        icon: isVip ? "🔥" : "🏅",
+        bg: isVip
+          ? "linear-gradient(90deg,#7f1d1d,#dc2626,#7f1d1d)"
+          : "linear-gradient(90deg,#1e3a8a,#3b82f6,#1e3a8a)",
+        color: isVip ? "#fde68a" : "#dbeafe",
+        border: isVip ? "rgba(251,191,36,0.85)" : "rgba(147,197,253,0.85)",
+      };
+    }
+    const isVip = /svip|vip/i.test(b.label || "");
+    return {
+      label: b.label,
+      icon: b.icon || (isVip ? "🔥" : "🏅"),
+      bg: b.bg || (isVip
+        ? "linear-gradient(90deg,#7f1d1d,#dc2626,#7f1d1d)"
+        : "linear-gradient(90deg,#1e3a8a,#3b82f6,#1e3a8a)"),
+      color: b.color || (isVip ? "#fde68a" : "#dbeafe"),
+      border: b.border || "rgba(251,191,36,0.85)",
+    };
+  });
+}
+
 export default function MiniProfileUI({
   user,
   visible = true,
@@ -79,7 +121,6 @@ export default function MiniProfileUI({
   const [floats, setFloats] = useState<FloatingEmoji[]>([]);
   const giftBtnRef = useRef<HTMLButtonElement>(null);
 
-  // ✅ Sync state when opening different user
   useEffect(() => {
     setFollowing(user.isFollowing || false);
     setFollowers(user.followersCount || 0);
@@ -114,7 +155,18 @@ export default function MiniProfileUI({
     }, 1400);
   };
 
+  /* ─── Same ID everywhere: numericId preferred, else id ─── */
+  const rawId = String(user.numericId ?? user.id ?? "");
+  const displayId = rawId.startsWith("room_")
+    ? rawId.slice(5, 14)
+    : rawId;
+
   const genderSymbol = user.gender?.toLowerCase() === "female" ? "♀" : "♂";
+  const ageDisplay =
+    typeof user.age === "number" && user.age > 0
+      ? `${genderSymbol} ${user.age}`
+      : genderSymbol;
+
   const roleLabel =
     user.role === "owner"
       ? "Owner"
@@ -122,87 +174,119 @@ export default function MiniProfileUI({
       ? "Admin"
       : user.role || "Member";
 
+  const badgeList = normalizeBadges(user.badges);
+  const rankLabel =
+    user.rankLabel ?? (user.role === "owner" ? "TOP 1" : "");
+
   const content = (
     <div
       className="fixed inset-0 z-[9999] flex items-end justify-center"
       style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}
       onClick={onClose}
     >
-      {/* Backdrop */}
+      {/* Dark backdrop */}
       <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px]" />
 
-      {/* Sheet wrapper: relative, has top padding so avatar can pop above white card */}
+      {/* Sheet wrapper — tall, avatar pops out */}
       <div
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-[430px] mx-auto"
         style={{
-          paddingTop: "54px", // space for protruding avatar
+          paddingTop: "60px",
           overflow: "visible",
+          display: "flex",
+          flexDirection: "column",
+          minHeight: "58dvh",
         }}
       >
-        {/* ═══ PROTRUDING AVATAR (above white card) ═══ */}
+        {/* ═══ TOP BANNER (purple/pink, like reference) ═══ */}
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 82,
+            borderRadius: "24px 24px 0 0",
+            background:
+              "linear-gradient(90deg,#2e1065 0%,#6d28d9 35%,#9333ea 62%,#db2777 100%)",
+            borderTop: "1px solid rgba(255,255,255,0.35)",
+            boxShadow:
+              "inset 0 -2px 0 rgba(251,191,36,0.85), 0 -8px 30px rgba(147,51,234,0.45)",
+            overflow: "hidden",
+            zIndex: 2,
+          }}
+        >
+          {/* Left glow */}
+          <div
+            style={{
+              position: "absolute",
+              left: -20,
+              top: -10,
+              width: 120,
+              height: 120,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(circle, rgba(251,191,36,0.45), transparent 70%)",
+            }}
+          />
+          {/* Right glow */}
+          <div
+            style={{
+              position: "absolute",
+              right: -20,
+              top: -10,
+              width: 120,
+              height: 120,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(circle, rgba(236,72,153,0.45), transparent 70%)",
+            }}
+          />
+
+          {/* First badge label on banner (SVIP / Medal) */}
+          {badgeList.length > 0 && (
+            <div
+              style={{
+                position: "absolute",
+                left: 16,
+                bottom: 20,
+                fontSize: 16,
+                fontWeight: 900,
+                color: "#fff",
+                textShadow: "0 2px 6px rgba(0,0,0,0.7)",
+                letterSpacing: 0.4,
+                zIndex: 3,
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+              }}
+            >
+              <span>{badgeList[0].icon}</span>
+              <span>{badgeList[0].label}</span>
+            </div>
+          )}
+        </div>
+
+        {/* ═══ PROTRUDING AVATAR (no crown, no leaves) ═══ */}
         <div
           className="absolute top-0 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center"
-          style={{ width: 108, height: 108 }}
+          style={{ width: 112, height: 112 }}
         >
-          {/* Crown */}
-          <span
-            className="absolute z-40"
-            style={{
-              top: -16,
-              left: "50%",
-              transform: "translateX(-50%)",
-              fontSize: 28,
-              lineHeight: 1,
-              filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.45))",
-            }}
-          >
-            👑
-          </span>
-
-          {/* Left leaf */}
-          <span
-            className="absolute z-40"
-            style={{
-              left: -14,
-              top: 42,
-              fontSize: 26,
-              transform: "rotate(-18deg)",
-              filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.3))",
-            }}
-          >
-            🌿
-          </span>
-
-          {/* Right leaf */}
-          <span
-            className="absolute z-40"
-            style={{
-              right: -14,
-              top: 42,
-              fontSize: 26,
-              transform: "rotate(18deg) scaleX(-1)",
-              filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.3))",
-            }}
-          >
-            🌿
-          </span>
-
-          {/* Gradient ring */}
           <div
-            className="mp-avatar-ring"
             style={{
-              width: 104,
-              height: 104,
+              width: 108,
+              height: 108,
               borderRadius: "50%",
               padding: 4,
               background:
                 "conic-gradient(from 180deg, #fbbf24, #f472b6, #8b5cf6, #fbbf24)",
               boxShadow:
-                "0 0 20px rgba(236,72,153,0.5), 0 4px 14px rgba(0,0,0,0.4)",
+                "0 0 22px rgba(236,72,153,0.55), 0 4px 14px rgba(0,0,0,0.4)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
+              position: "relative",
             }}
           >
             <div
@@ -217,9 +301,13 @@ export default function MiniProfileUI({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
+                position: "relative",
               }}
             >
-              {user.avatar && (user.avatar.startsWith("http") || user.avatar.startsWith("/") || user.avatar.startsWith("data:")) ? (
+              {user.avatar &&
+              (user.avatar.startsWith("http") ||
+                user.avatar.startsWith("/") ||
+                user.avatar.startsWith("data:")) ? (
                 <img
                   src={user.avatar}
                   alt={user.name}
@@ -233,46 +321,69 @@ export default function MiniProfileUI({
               ) : (
                 <span style={{ fontSize: 42 }}>{user.avatar || "👤"}</span>
               )}
+
+              {user.avatarFrame ? (
+                <img
+                  src={user.avatarFrame}
+                  alt=""
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    pointerEvents: "none",
+                    zIndex: 4,
+                  }}
+                />
+              ) : null}
             </div>
           </div>
 
           {/* TOP 1 ribbon */}
-          <div
-            className="mp-top1-ribbon"
-            style={{
-              position: "absolute",
-              bottom: -8,
-              left: "50%",
-              transform: "translateX(-50%)",
-              background: "linear-gradient(90deg,#991b1b,#dc2626,#991b1b)",
-              border: "1.5px solid #fbbf24",
-              borderRadius: 8,
-              padding: "2px 10px",
-              color: "#fde68a",
-              fontWeight: 900,
-              fontSize: 10,
-              letterSpacing: 0.6,
-              whiteSpace: "nowrap",
-              boxShadow: "0 2px 10px rgba(220,38,38,0.6)",
-              zIndex: 50,
-            }}
-          >
-            TOP 1
-          </div>
+          {rankLabel ? (
+            <div
+              style={{
+                position: "absolute",
+                bottom: -8,
+                left: "50%",
+                transform: "translateX(-50%)",
+                background: "linear-gradient(90deg,#991b1b,#dc2626,#991b1b)",
+                border: "1.5px solid #fbbf24",
+                borderRadius: 8,
+                padding: "2px 12px",
+                color: "#fde68a",
+                fontWeight: 900,
+                fontSize: 10.5,
+                letterSpacing: 0.6,
+                whiteSpace: "nowrap",
+                boxShadow: "0 2px 10px rgba(220,38,38,0.6)",
+                zIndex: 50,
+              }}
+            >
+              {rankLabel}
+            </div>
+          ) : null}
         </div>
 
-        {/* ═══ WHITE CARD ═══ */}
+        {/* ═══ WHITE SHEET (TALL) ═══ */}
         <div
           className="mp-white-sheet"
           style={{
             position: "relative",
             width: "100%",
-            background: "linear-gradient(180deg, #ffffff 0%, #f6f8ff 100%)",
-            borderRadius: "28px 28px 0 0",
-            padding: "60px 16px calc(18px + env(safe-area-inset-bottom, 16px))",
+            flex: 1,
+            minHeight: "58dvh",
+            background: "linear-gradient(180deg,#ffffff 0%,#f6f8ff 100%)",
+            borderRadius: "24px 24px 0 0",
+            padding: "68px 16px calc(18px + env(safe-area-inset-bottom, 16px))",
             boxShadow: "0 -12px 36px rgba(0,0,0,0.55)",
             color: "#0f172a",
             boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            zIndex: 5,
           }}
         >
           {/* Close button */}
@@ -300,32 +411,31 @@ export default function MiniProfileUI({
             ✕
           </button>
 
-          {/* Name + gender/age */}
-          <div className="flex items-center justify-center gap-2 px-2">
+          {/* Name (NO hearts) + gender/age pill */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              maxWidth: "100%",
+              padding: "0 8px",
+              flexWrap: "wrap",
+            }}
+          >
             <h2
               style={{
-                fontSize: 21,
+                fontSize: 20,
                 fontWeight: 900,
                 color: "#0f172a",
                 margin: 0,
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                maxWidth: "100%",
+                maxWidth: 230,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
               }}
             >
-              <span>❤️</span>
-              <span
-                style={{
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  maxWidth: 180,
-                }}
-              >
-                {user.name}
-              </span>
-              <span>❤️</span>
+              {user.name}
             </h2>
 
             <span
@@ -340,12 +450,20 @@ export default function MiniProfileUI({
                 boxShadow: "0 2px 6px rgba(41,182,246,0.35)",
               }}
             >
-              {genderSymbol} {user.age ?? ""}
+              {ageDisplay}
             </span>
           </div>
 
           {/* Level + Role */}
-          <div className="flex items-center justify-center gap-2.5 mt-3">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              marginTop: 12,
+            }}
+          >
             <span
               style={{
                 background: "linear-gradient(135deg,#1d4ed8,#3b82f6)",
@@ -361,28 +479,64 @@ export default function MiniProfileUI({
               💎 Lv.{user.level ?? 1}
             </span>
 
-            {user.role && (
-              <span
-                style={{
-                  background: "linear-gradient(90deg,#fbbf24,#f59e0b)",
-                  color: "#fff",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  padding: "4px 14px",
-                  borderRadius: 999,
-                  boxShadow: "0 2px 8px rgba(245,158,11,0.35)",
-                }}
-              >
-                {roleLabel}
-              </span>
-            )}
+            <span
+              style={{
+                background: "linear-gradient(90deg,#fbbf24,#f59e0b)",
+                color: "#fff",
+                fontSize: 12,
+                fontWeight: 800,
+                padding: "4px 14px",
+                borderRadius: 999,
+                boxShadow: "0 2px 8px rgba(245,158,11,0.35)",
+              }}
+            >
+              {roleLabel}
+            </span>
           </div>
 
-          {/* ID | Followers */}
+          {/* 🆕 BADGES / MEDALS ROW */}
+          {badgeList.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                marginTop: 12,
+                padding: "0 8px",
+              }}
+            >
+              {badgeList.map((b, i) => (
+                <span
+                  key={`${b.label}_${i}`}
+                  style={{
+                    background: b.bg,
+                    color: b.color,
+                    fontSize: 11,
+                    fontWeight: 900,
+                    padding: "4px 12px",
+                    borderRadius: 999,
+                    border: `1px solid ${b.border}`,
+                    boxShadow: "0 2px 10px rgba(220,38,38,0.3)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <span>{b.icon}</span>
+                  <span>{b.label}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* ID | Followers — SAME numeric ID */}
           <p
             style={{
-              marginTop: 10,
-              fontSize: 12.5,
+              marginTop: 14,
+              fontSize: 13,
               color: "#64748b",
               fontWeight: 600,
               textAlign: "center",
@@ -390,62 +544,58 @@ export default function MiniProfileUI({
               padding: "0 8px",
             }}
           >
-            Id: {user.id} <span style={{ opacity: 0.5 }}>|</span>{" "}
+            Id: {displayId} <span style={{ opacity: 0.5 }}>|</span>{" "}
             <span style={{ color: "#334155", fontWeight: 700 }}>
               {followers} Followers
             </span>
           </p>
 
           {/* 4 Action Icons */}
-          <div className="grid grid-cols-4 gap-2 mt-4 px-1">
-            <ActionBtn
-              label="Profile"
-              bg="rgba(16,185,129,0.14)"
-              color="#059669"
-              onClick={onProfile}
-            >
+          <div
+            style={{
+              width: "100%",
+              display: "grid",
+              gridTemplateColumns: "repeat(4,1fr)",
+              gap: 8,
+              marginTop: 22,
+              padding: "0 4px",
+            }}
+          >
+            <ActionBtn label="Profile" bg="rgba(16,185,129,0.14)" color="#059669" onClick={onProfile}>
               <ProfileIcon />
             </ActionBtn>
-
-            <ActionBtn
-              label="Chat"
-              bg="rgba(34,197,94,0.14)"
-              color="#16a34a"
-              onClick={onChat}
-            >
+            <ActionBtn label="Chat" bg="rgba(34,197,94,0.14)" color="#16a34a" onClick={onChat}>
               <ChatIcon />
             </ActionBtn>
-
-            <ActionBtn
-              label="Open Voice"
-              bg="rgba(99,102,241,0.14)"
-              color="#4f46e5"
-              onClick={onOpenVoice}
-            >
+            <ActionBtn label="Open Voice" bg="rgba(99,102,241,0.14)" color="#4f46e5" onClick={onOpenVoice}>
               <VoiceIcon />
             </ActionBtn>
-
-            <ActionBtn
-              label="Mention"
-              bg="rgba(245,158,11,0.14)"
-              color="#d97706"
-              onClick={onMention}
-            >
+            <ActionBtn label="Mention" bg="rgba(245,158,11,0.14)" color="#d97706" onClick={onMention}>
               <span style={{ fontSize: 18, fontWeight: 900 }}>@</span>
             </ActionBtn>
           </div>
 
+          {/* Spacer so bottom buttons stay pinned */}
+          <div style={{ flex: 1 }} />
+
           {/* Bottom Buttons */}
-          <div className="flex items-center gap-3 mt-4">
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              marginTop: 18,
+              padding: "0 4px",
+            }}
+          >
             <button
               onClick={toggleFollow}
               style={{
                 flex: 1,
-                height: 44,
+                height: 46,
                 borderRadius: 999,
-                border: following
-                  ? "2px solid #10b981"
-                  : "2px solid #fbbf24",
+                border: following ? "2px solid #10b981" : "2px solid #fbbf24",
                 background: following ? "#10b981" : "#ffffff",
                 color: following ? "#ffffff" : "#f59e0b",
                 fontWeight: 800,
@@ -469,7 +619,7 @@ export default function MiniProfileUI({
               onClick={handleGift}
               style={{
                 flex: 1.35,
-                height: 44,
+                height: 46,
                 borderRadius: 999,
                 border: "none",
                 background: "linear-gradient(90deg,#fbbf24,#f59e0b)",
