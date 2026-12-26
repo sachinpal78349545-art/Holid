@@ -19,6 +19,7 @@ export interface RoomSeat {
 
 export interface RoomUser {
   uid: string;
+  userId?: string;          // 🆕 numeric display ID (e.g. "306623582")
   name: string;
   avatar: string;
   role: "owner" | "admin" | "user";
@@ -45,6 +46,7 @@ export interface Room {
   topic: string;
   host: string;
   hostId: string;
+  hostUserId?: string;      // 🆕 owner's numeric display ID
   adminIds?: string[];
   coHostIds?: string[];
   seats: RoomSeat[];
@@ -96,7 +98,7 @@ const ROOM_AVATARS = [
 ];
 export { ROOM_AVATARS };
 
-/* ─────────────── AVATAR NORMALIZATION (FIX) ─────────────── */
+/* ─────────────── AVATAR NORMALIZATION ─────────────── */
 
 function normalizeRoomAvatar(value: any): string | undefined {
   if (typeof value === "string") {
@@ -121,6 +123,12 @@ function normalizeRoomData(raw: any, fallbackId: string): Room {
     room.roomAvatar = healValue;
   } else {
     room.roomAvatar = fixedAvatar;
+  }
+
+  // 🆕 Backfill hostUserId from roomUsers if missing (auto-heal old rooms)
+  if (!room.hostUserId && room.hostId && room.roomUsers?.[room.hostId]) {
+    const ownerRu = room.roomUsers[room.hostId];
+    if (ownerRu?.userId) room.hostUserId = ownerRu.userId;
   }
 
   return room;
@@ -180,6 +188,7 @@ export async function createRoom(
     roomAvatar?: string;
     micPermission?: "all" | "request" | "admin_only";
     initialGame?: string;
+    numericId?: string;        // 🆕 owner's numeric display ID
   }
 ): Promise<Room> {
   const userSnap = await get(ref(db, `users/${userId}`));
@@ -205,9 +214,19 @@ export async function createRoom(
     isSpeaking: false,
   }));
 
+  // 🆕 fallback to stored user.userId if not passed
+  const ownerNumericId =
+    options?.numericId ||
+    (userSnap.exists() ? String(userSnap.val().userId || "") : "");
+
   const ownerUser: RoomUser = {
-    uid: userId, name: username, avatar, role: "owner",
-    joinedAt: Date.now(), seatIndex: 0,
+    uid: userId,
+    userId: ownerNumericId || undefined,
+    name: username,
+    avatar,
+    role: "owner",
+    joinedAt: Date.now(),
+    seatIndex: 0,
   };
 
   const safeAvatar =
@@ -217,6 +236,7 @@ export async function createRoom(
 
   const room: Room = {
     id, name, topic, host: username, hostId: userId,
+    hostUserId: ownerNumericId || undefined,  // 🆕
     adminIds: [], coHostIds: [], bannedUsers: [],
     seats, createdAt: Date.now(), isLive: true,
     listeners: 1, category: topic,
@@ -248,7 +268,8 @@ export async function joinRoom(
   password?: string,
   isOfficial?: boolean,
   isSuperAdmin?: boolean,
-  ghostMode?: boolean
+  ghostMode?: boolean,
+  numericId?: string        // 🆕
 ): Promise<{ joined: boolean; reason?: string; needsPassword?: boolean }> {
   const roomSnap = await get(ref(db, `rooms/${roomId}`));
   if (!roomSnap.exists()) return { joined: false, reason: "Room not found" };
@@ -273,19 +294,47 @@ export async function joinRoom(
     }
   }
 
-  const existing = await get(ref(db, `rooms/${roomId}/roomUsers/${uid}`));
-  if (existing.exists()) return { joined: true };
+  const existingSnap = await get(ref(db, `rooms/${roomId}/roomUsers/${uid}`));
+  if (existingSnap.exists()) {
+    // 🆕 If userId (numeric) was missing earlier, backfill it
+    const existingVal = existingSnap.val();
+    if (numericId && !existingVal.userId) {
+      await update(ref(db, `rooms/${roomId}/roomUsers/${uid}`), { userId: numericId }).catch(() => {});
+    }
+    return { joined: true };
+  }
+
+  // 🆕 If numericId not passed, fetch from user profile
+  let finalNumericId = numericId;
+  if (!finalNumericId) {
+    try {
+      const uSnap = await get(ref(db, `users/${uid}/userId`));
+      if (uSnap.exists()) finalNumericId = String(uSnap.val());
+    } catch {}
+  }
 
   const roomUser: RoomUser = {
-    uid, name, avatar, role: "user",
-    joinedAt: Date.now(), seatIndex: null,
+    uid,
+    userId: finalNumericId || undefined,   // 🆕
+    name,
+    avatar,
+    role: "user",
+    joinedAt: Date.now(),
+    seatIndex: null,
     isOfficial: isOfficial || false,
     isSuperAdmin: isSuperAdmin || false,
     ghostMode: ghostMode || false,
   };
 
-  if (room.hostId === uid) roomUser.role = "owner";
-  else if ((room.adminIds || []).includes(uid)) roomUser.role = "admin";
+  if (room.hostId === uid) {
+    roomUser.role = "owner";
+    // 🆕 Ensure hostUserId set when owner joins
+    if (finalNumericId && !room.hostUserId) {
+      await update(ref(db, `rooms/${roomId}`), { hostUserId: finalNumericId }).catch(() => {});
+    }
+  } else if ((room.adminIds || []).includes(uid)) {
+    roomUser.role = "admin";
+  }
 
   await update(ref(db, `rooms/${roomId}/roomUsers/${uid}`), roomUser);
   await runTransaction(ref(db, `rooms/${roomId}/listeners`), (c: number | null) => (c ?? 0) + 1);
@@ -457,7 +506,7 @@ export async function kickUserFromRoom(roomId: string, uid: string): Promise<voi
   await runTransaction(ref(db, `rooms/${roomId}/listeners`), (c: number | null) => Math.max(0, (c ?? 0) - 1));
 }
 
-/* ─────────────── UPDATE SETTINGS (FIXED) ─────────────── */
+/* ─────────────── UPDATE SETTINGS ─────────────── */
 
 export async function updateRoomSettings(
   roomId: string,
@@ -465,7 +514,7 @@ export async function updateRoomSettings(
     Room,
     | "name" | "roomAvatar" | "coverEmoji" | "isPrivate" | "micPermission"
     | "theme" | "announcement" | "enterPermission" | "maxMics" | "mode"
-    | "country" | "password" | "welcomeNotice" | "chatClearedAt"
+    | "country" | "password" | "welcomeNotice" | "chatClearedAt" | "hostUserId"
   >>
 ): Promise<void> {
   const patch: any = { ...settings };
@@ -577,7 +626,7 @@ export async function unfollowRoom(roomId: string, uid: string): Promise<void> {
   await remove(ref(db, `rooms/${roomId}/roomFollowers/${uid}`));
 }
 
-/* ─────────────── PRESENCE (FIXED) ─────────────── */
+/* ─────────────── PRESENCE ─────────────── */
 
 export function setupPresence(roomId: string, uid: string): () => void {
   const userRef = ref(db, `rooms/${roomId}/roomUsers/${uid}`);
@@ -761,7 +810,10 @@ export async function getAutoEntryRoom(): Promise<string | null> {
 /* ─────────────── OFFICIAL ROOM ─────────────── */
 
 export async function ensureOfficialRoom(
-  hostUid: string, hostName: string, hostAvatar: string
+  hostUid: string,
+  hostName: string,
+  hostAvatar: string,
+  hostNumericId?: string    // 🆕
 ): Promise<Room> {
   const snap = await get(ref(db, "rooms/11111"));
   if (snap.exists()) return normalizeRoomData(snap.val(), "11111");
@@ -774,12 +826,23 @@ export async function ensureOfficialRoom(
     isMuted: false, isLocked: false, isSpeaking: false,
   }));
 
+  const ownerUser: RoomUser = {
+    uid: hostUid,
+    userId: hostNumericId || undefined,
+    name: hostName,
+    avatar: hostAvatar,
+    role: "owner",
+    joinedAt: Date.now(),
+    seatIndex: 0,
+  };
+
   const room: Room = {
     id: "11111",
     name: "New Friends Zone \u{1F91D}",
     topic: "Talk",
     host: hostName,
     hostId: hostUid,
+    hostUserId: hostNumericId || undefined,
     adminIds: [], coHostIds: [], bannedUsers: [],
     seats, createdAt: Date.now(), isLive: true, listeners: 0,
     category: "Talk", coverEmoji: "\u{1F91D}",
@@ -787,7 +850,7 @@ export async function ensureOfficialRoom(
     isPrivate: false, micPermission: "all",
     roomLevel: 99, theme: "galaxy",
     maxMics: 20,
-    roomUsers: {},
+    roomUsers: { [hostUid]: ownerUser },
   };
 
   await set(ref(db, "rooms/11111"), room);
