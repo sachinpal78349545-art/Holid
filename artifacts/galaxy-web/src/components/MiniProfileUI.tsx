@@ -1,4 +1,5 @@
 // src/components/MiniProfileUI.tsx
+// Mini Profile Bottom Sheet – Profile only (no room stage / seats / room DP)
 import React, { useState, useRef } from "react";
 import { createPortal } from "react-dom";
 
@@ -123,10 +124,13 @@ export default function MiniProfileUI({
         onClick={e => e.stopPropagation()}
         className="relative w-full max-w-[430px] bg-gradient-to-b from-[#f8f9ff] to-[#eef1fb] rounded-t-[28px] px-4 shadow-[0_-12px_35px_rgba(0,0,0,0.55)]"
         style={{
-          paddingTop: "16px",
-          paddingBottom: "calc(16px + env(safe-area-inset-bottom, 16px))",
+          paddingTop: "14px",
+          paddingBottom: "calc(20px + env(safe-area-inset-bottom, 20px))",
+          maxHeight: "88dvh",
+          overflowY: "auto",
         }}
       >
+        {/* Animations & decorative styles */}
         <style>{`
           @keyframes floatUp {
             0% { transform: translateY(0) scale(0.7); opacity: 1; }
@@ -152,14 +156,14 @@ export default function MiniProfileUI({
         `}</style>
 
         {/* Top Handle */}
-        <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto mb-2" />
+        <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto mb-3" />
 
-        {/* Avatar Section (normal flow, never clipped or behind text) */}
-        <div className="flex flex-col items-center relative z-20">
-          <div className="relative pt-4 pb-1">
+        {/* Avatar Section (normal flow, no clipping, no overlap) */}
+        <div className="flex flex-col items-center">
+          <div className="relative pt-4 pb-2">
             <div className="absolute -top-1 left-1/2 -translate-x-1/2 text-xl z-30">👑</div>
-            <div className="absolute -left-4 top-7 text-amber-500 text-lg">🌿</div>
-            <div className="absolute -right-4 top-7 text-amber-500 text-lg scale-x-[-1]">🌿</div>
+            <div className="absolute -left-4 top-7 text-amber-500 text-lg z-20">🌿</div>
+            <div className="absolute -right-4 top-7 text-amber-500 text-lg scale-x-[-1] z-20">🌿</div>
 
             <div className="w-20 h-20 rounded-full mp-crown-frame">
               <div className="w-full h-full rounded-full bg-white p-1">
@@ -171,7 +175,7 @@ export default function MiniProfileUI({
               </div>
             </div>
 
-            <div className="mp-top1-ribbon absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded text-[10px] font-black text-amber-200 tracking-wider whitespace-nowrap z-30">
+            <div className="mp-top1-ribbon absolute -bottom-1 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded text-[10px] font-black text-amber-200 tracking-wider whitespace-nowrap z-30">
               TOP 1
             </div>
           </div>
@@ -179,8 +183,8 @@ export default function MiniProfileUI({
 
         {/* Profile Info */}
         <div className="mt-4 flex flex-col items-center">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[19px] font-extrabold text-slate-900 tracking-tight text-center">
+          <div className="flex items-center gap-2 max-w-full px-2">
+            <h2 className="text-[19px] font-extrabold text-slate-900 tracking-tight text-center break-words">
               ❤️ {user.name} ❤️
             </h2>
             <span className="bg-sky-400 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0">
@@ -189,7 +193,7 @@ export default function MiniProfileUI({
           </div>
 
           {/* Level + Role badges */}
-          <div className="flex items-center gap-2.5 mt-2.5">
+          <div className="flex items-center gap-2.5 mt-3">
             <span className="bg-[#8b5a2b] text-amber-100 text-[11px] font-bold px-3.5 py-1 rounded-full border border-amber-300/50 shadow-sm">
               💎 Lv.{user.level ?? 1}
             </span>
@@ -263,6 +267,9 @@ export default function MiniProfileUI({
             <span>Send Gifts</span>
           </button>
         </div>
+
+        {/* Bottom Indicator */}
+        <div className="w-28 h-1 bg-slate-400/60 rounded-full mx-auto mt-3" />
       </div>
 
       {/* Floating gift emojis */}
