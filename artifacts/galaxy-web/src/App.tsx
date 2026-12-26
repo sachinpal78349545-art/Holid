@@ -34,7 +34,6 @@ import SearchPage from "./pages/SearchPage";
 import ExplorePage from "./pages/ExplorePage";
 import RechargePage from "./pages/RechargePage";
 import AdminRechargePage from "./pages/AdminRechargePage";
-import ProfileViewModal from "./components/ProfileViewModal";
 import UserSetupPage from "./pages/UserSetupPage";
 import "./index.css";
 
