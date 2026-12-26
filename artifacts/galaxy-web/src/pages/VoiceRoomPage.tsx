@@ -33,12 +33,12 @@ import {
   CheckCircle2, Circle, UserX, Crown, Loader2,
 } from "lucide-react";
 
-// ✅ Correct paths (GiftPanel & giftTypes are in components/gifts)
 import RoomHeader from "../components/room/RoomHeader";
 import { useGiftAnimations, GiftVisuals } from "../components/gifts/GiftAnimation";
 import { EmojiButton, EmojiPicker } from "../components/room/Emoji";
 import GiftPanel from "../components/gifts/GiftPanel";
 import type { LiveGift } from "../components/gifts/giftTypes";
+import MiniProfileUI, { MiniProfileUser } from "../components/MiniProfileUI";
 
 export function cleanName(name: string | undefined): string {
   if (!name) return "User";
@@ -98,7 +98,10 @@ export default function VoiceRoomPage({
   const [showUsersPanel, setShowUsersPanel] = useState(false);
   const [selectedUserUid, setSelectedUserUid] = useState<string | null>(null);
   const [welcomeAnim, setWelcomeAnim] = useState<string | null>(null);
-  const [profileSheetSeat, setProfileSheetSeat] = useState<number | null>(null);
+
+  // Mini Profile (replaces UserProfileSheetInline)
+  const [miniProfileUser, setMiniProfileUser] = useState<MiniProfileUser | null>(null);
+
   const [showProfileSheet, setShowProfileSheet] = useState(false);
   const [showGiftPanel, setShowGiftPanel] = useState(false);
   const [giftTargetUid, setGiftTargetUid] = useState<string | "all" | undefined>(undefined);
@@ -121,9 +124,11 @@ export default function VoiceRoomPage({
   const [toast, setToast] = useState<string | null>(null);
   const [toastTimerId, setToastTimerId] = useState<any>(null);
 
-  // Global state to hide bottom icons when chat/emoji open
   const [chatInputOpen, setChatInputOpen] = useState(false);
   const [emojiOpenGlobal, setEmojiOpenGlobal] = useState(false);
+
+  // 🆕 Mention auto-open trigger
+  const [openInputCounter, setOpenInputCounter] = useState(0);
 
   const giftAnim = useGiftAnimations(user.uid);
 
@@ -426,6 +431,66 @@ export default function VoiceRoomPage({
   const liveCount = room ? Object.keys(room.roomUsers || {}).length || room.listeners : 0;
   const isFollowingRoom = !!(room?.roomFollowers && (room.roomFollowers as any)[user.uid]);
 
+  // ================= OPEN MINI PROFILE =================
+  const handleOpenMiniProfile = (uid: string) => {
+    if (!room || !uid) return;
+    const seat = safeSeats.find((s) => s.userId === uid);
+    const ru: any = room.roomUsers?.[uid] || {};
+
+    const role =
+      uid === room.hostId
+        ? "Owner"
+        : (room.adminIds || []).includes(uid)
+        ? "Admin"
+        : ru.isOfficial
+        ? "Official"
+        : undefined;
+
+    const followerCount = (() => {
+      const f = ru.followers;
+      if (typeof f === "object" && f) return Object.keys(f).length;
+      if (typeof f === "number") return f;
+      return 0;
+    })();
+
+    setMiniProfileUser({
+      id: uid,
+      name: ru.name || seat?.username || "User",
+      avatar: getSafeAvatarUrl(ru.avatar || seat?.avatar) || "👤",
+      age: ru.age,
+      gender: ru.gender,
+      level: ru.level || 1,
+      role,
+      followersCount: followerCount,
+      isFollowing: (user.followingList || []).includes(uid),
+    });
+
+    // Enrich with full profile async
+    getUser(uid)
+      .then((full) => {
+        if (!full) return;
+        const fullFollowers = (() => {
+          const f = (full as any).followers;
+          if (typeof f === "object" && f) return Object.keys(f).length;
+          if (typeof f === "number") return f;
+          return 0;
+        })();
+        setMiniProfileUser((prev) =>
+          prev && prev.id === uid
+            ? {
+                ...prev,
+                age: (full as any).age ?? prev.age,
+                gender: (full as any).gender ?? prev.gender,
+                level: full.level || prev.level,
+                followersCount: fullFollowers || prev.followersCount,
+                isFollowing: (user.followingList || []).includes(uid),
+              }
+            : prev
+        );
+      })
+      .catch(() => {});
+  };
+
   const sendChat = async () => {
     const text = inputText.trim();
     if (!text || !room) return;
@@ -699,12 +764,12 @@ export default function VoiceRoomPage({
     });
   }
 
+  // 🔧 FIX: chat open को anyPopupOpen से हटाया, miniProfileUser जोड़ा
   const anyPopupOpen =
-    chatInputOpen ||
     emojiOpenGlobal ||
     showGiftPanel ||
     showProfileSheet ||
-    profileSheetSeat !== null ||
+    miniProfileUser !== null ||
     seatActionIdx !== null ||
     roomToolsOpen ||
     showUsersPanel ||
@@ -745,22 +810,10 @@ export default function VoiceRoomPage({
           100% { transform: translateY(-80px) scale(0.7); opacity: 0; }
         }
         @keyframes flyGiftToSeat {
-          0% {
-            transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.45);
-            opacity: 0;
-          }
-          20% {
-            transform: translate(-50%, -50%) translate(calc(var(--dx) * 0.65), calc(var(--dy) * 0.65)) scale(1.15);
-            opacity: 1;
-          }
-          75% {
-            transform: translate(-50%, -50%) translate(0px, 0px) scale(1);
-            opacity: 1;
-          }
-          100% {
-            transform: translate(-50%, -50%) translate(0px, -16px) scale(0.25);
-            opacity: 0;
-          }
+          0% { transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.45); opacity: 0; }
+          20% { transform: translate(-50%, -50%) translate(calc(var(--dx) * 0.65), calc(var(--dy) * 0.65)) scale(1.15); opacity: 1; }
+          75% { transform: translate(-50%, -50%) translate(0px, 0px) scale(1); opacity: 1; }
+          100% { transform: translate(-50%, -50%) translate(0px, -16px) scale(0.25); opacity: 0; }
         }
         @keyframes bannerSlide {
           0% { transform: translateX(-110%); opacity: 0; }
@@ -777,28 +830,16 @@ export default function VoiceRoomPage({
           100% { transform: translate(-50%, -220%) scale(1.35); opacity: 0; }
         }
         .room-container {
-          display: flex;
-          flex-direction: column;
-          height: 100dvh;
-          overflow: hidden;
-          position: relative;
-          max-width: 480px;
-          margin: 0 auto;
+          display: flex; flex-direction: column;
+          height: 100dvh; overflow: hidden;
+          position: relative; max-width: 480px; margin: 0 auto;
         }
         .white-sheet-item {
-          width: 100%;
-          padding: 14px 16px;
-          text-align: center;
-          font-size: 15px;
-          color: #4a4a4a;
-          font-weight: 500;
-          border-bottom: 1px solid #f0f0f0;
-          background: #ffffff;
-          border-left: none;
-          border-right: none;
-          border-top: none;
-          cursor: pointer;
-          font-family: inherit;
+          width: 100%; padding: 14px 16px; text-align: center;
+          font-size: 15px; color: #4a4a4a; font-weight: 500;
+          border-bottom: 1px solid #f0f0f0; background: #ffffff;
+          border-left: none; border-right: none; border-top: none;
+          cursor: pointer; font-family: inherit;
         }
         .white-sheet-item:active { background: #f2f2f2; }
         .white-sheet-sep { height: 8px; background: #ececec; width: 100%; }
@@ -806,13 +847,11 @@ export default function VoiceRoomPage({
 
       <div className="no-screenshot room-container" ref={roomContainerRef}>
         {!backgroundReady && (
-          <div
-            style={{
-              position: "absolute", inset: 0, zIndex: 20,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              background: "#0a0614", color: "rgba(255,255,255,0.65)", fontSize: 13,
-            }}
-          >
+          <div style={{
+            position: "absolute", inset: 0, zIndex: 20,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            background: "#0a0614", color: "rgba(255,255,255,0.65)", fontSize: 13,
+          }}>
             Loading room background...
           </div>
         )}
@@ -820,15 +859,13 @@ export default function VoiceRoomPage({
         <GiftVisuals {...giftAnim.state} />
 
         {welcomeAnim && (
-          <div
-            style={{
-              position: "fixed", top: 140, left: "50%", transform: "translateX(-50%)",
-              zIndex: 1400, background: "rgba(20,12,40,0.9)",
-              border: "1px solid rgba(167,139,250,0.5)",
-              borderRadius: 16, padding: "8px 18px", color: "#fff",
-              fontWeight: 700, fontSize: 13,
-            }}
-          >
+          <div style={{
+            position: "fixed", top: 140, left: "50%", transform: "translateX(-50%)",
+            zIndex: 1400, background: "rgba(20,12,40,0.9)",
+            border: "1px solid rgba(167,139,250,0.5)",
+            borderRadius: 16, padding: "8px 18px", color: "#fff",
+            fontWeight: 700, fontSize: 13,
+          }}>
             👋 Welcome {welcomeAnim}!
           </div>
         )}
@@ -862,20 +899,16 @@ export default function VoiceRoomPage({
           speakingUids={speakingUids}
           voiceJoined={voiceService.joined}
           hashCode={hashCode}
-          officialUids={
-            new Set(
-              Object.values(room.roomUsers || {})
-                .filter((ru: any) => ru.isOfficial)
-                .map((ru: any) => ru.uid)
-            )
-          }
-          ghostUids={
-            new Set(
-              Object.values(room.roomUsers || {})
-                .filter((ru: any) => ru.ghostMode)
-                .map((ru: any) => ru.uid)
-            )
-          }
+          officialUids={new Set(
+            Object.values(room.roomUsers || {})
+              .filter((ru: any) => ru.isOfficial)
+              .map((ru: any) => ru.uid)
+          )}
+          ghostUids={new Set(
+            Object.values(room.roomUsers || {})
+              .filter((ru: any) => ru.ghostMode)
+              .map((ru: any) => ru.uid)
+          )}
           onSeatTap={async (i, seat) => {
             if (i >= (room.maxMics || 20)) return;
 
@@ -887,7 +920,7 @@ export default function VoiceRoomPage({
                 return;
               }
               if (seat.userId) {
-                setProfileSheetSeat(i);
+                handleOpenMiniProfile(seat.userId);
                 return;
               }
               if (seat.isLocked) { showToast("🔒 This seat is locked"); return; }
@@ -934,12 +967,12 @@ export default function VoiceRoomPage({
           announcement={room.announcement || "Welcome to join my party!"}
           bottomHidden={bottomBarHidden}
           onUserClick={(uid) => {
-            const idx = safeSeats.findIndex((s) => s.userId === uid);
-            if (idx >= 0) setProfileSheetSeat(idx);
+            if (uid) handleOpenMiniProfile(uid);
           }}
           onClapClick={() => handleReaction("👏")}
         />
 
+        {/* 🔧 Bottom bar now stays visible when chat is open */}
         {!bottomBarHidden && (
           <BottomBarInline
             room={room}
@@ -961,6 +994,7 @@ export default function VoiceRoomPage({
             onFloatEmoji={(e) => giftAnim.spawnFloatAtSeat(e)}
             onInputStateChange={(open) => setChatInputOpen(open)}
             onEmojiStateChange={(open) => setEmojiOpenGlobal(open)}
+            openInputSignal={openInputCounter}
           />
         )}
 
@@ -984,6 +1018,7 @@ export default function VoiceRoomPage({
           const occ = seat?.userId ? seat : null;
           const occRole = occ?.userId ? getUserRole(room, occ.userId) : null;
           const occIsOwner = occRole === "owner";
+          const occIsMe = occ?.userId === user.uid;
 
           return (
             <div
@@ -1051,21 +1086,31 @@ export default function VoiceRoomPage({
                   </button>
                 ) : (
                   <>
-                    <button
-                      className="white-sheet-item"
-                      onClick={() => { setSeatActionIdx(null); setProfileSheetSeat(idx); }}
-                    >
-                      View Profile
-                    </button>
-                    <button
-                      className="white-sheet-item"
-                      onClick={() => {
-                        setSeatActionIdx(null);
-                        setProfileSheetSeat(idx);
-                      }}
-                    >
-                      Send Gift 🎁
-                    </button>
+                    {!occIsMe && (
+                      <>
+                        <button
+                          className="white-sheet-item"
+                          onClick={() => {
+                            setSeatActionIdx(null);
+                            if (occ.userId) handleOpenMiniProfile(occ.userId);
+                          }}
+                        >
+                          View Profile
+                        </button>
+                        <button
+                          className="white-sheet-item"
+                          onClick={() => {
+                            setSeatActionIdx(null);
+                            if (occ.userId) {
+                              setGiftTargetUid(occ.userId);
+                              setShowGiftPanel(true);
+                            }
+                          }}
+                        >
+                          Send Gift 🎁
+                        </button>
+                      </>
+                    )}
                     <button
                       className="white-sheet-item"
                       style={{ color: "#dc2626", fontWeight: 700 }}
@@ -1074,10 +1119,10 @@ export default function VoiceRoomPage({
                         setSeatActionIdx(null);
                       }}
                     >
-                      Remove from mic
+                      {occIsMe ? "Leave mic" : "Remove from mic"}
                     </button>
 
-                    {isRealOwner && !occIsOwner && (
+                    {isRealOwner && !occIsOwner && !occIsMe && (
                       <button
                         className="white-sheet-item"
                         style={{ color: "#0284c7", fontWeight: 700 }}
@@ -1140,64 +1185,48 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {profileSheetSeat !== null && safeSeats[profileSheetSeat] && (
-          <UserProfileSheetInline
-            seatIndex={profileSheetSeat}
-            seat={safeSeats[profileSheetSeat]}
-            viewerRole={
-              room.hostId === user.uid || userIsSuperAdmin
-                ? "owner"
-                : (room.adminIds || []).includes(user.uid)
-                ? "admin"
-                : "user"
-            }
-            isFollowing={
-              safeSeats[profileSheetSeat].userId
-                ? (user.followingList || []).includes(safeSeats[profileSheetSeat].userId!)
-                : false
-            }
-            onClose={() => setProfileSheetSeat(null)}
-            onFollow={() => {
-              const uid = safeSeats[profileSheetSeat].userId;
-              if (uid) followUser(user.uid, uid).catch(console.error);
+        {/* 🆕 NEW MINI PROFILE (only profile – no room DP/seats) */}
+        {miniProfileUser && (
+          <MiniProfileUI
+            visible={true}
+            user={miniProfileUser}
+            onClose={() => setMiniProfileUser(null)}
+            onFollowChange={(following) => {
+              if (!miniProfileUser) return;
+              if (following) {
+                followUser(user.uid, miniProfileUser.id).catch(console.error);
+                showToast(`Following ${miniProfileUser.name}`);
+              } else {
+                unfollowUser(user.uid, miniProfileUser.id).catch(console.error);
+                showToast(`Unfollowed ${miniProfileUser.name}`);
+              }
             }}
-            onUnfollow={() => {
-              const uid = safeSeats[profileSheetSeat].userId;
-              if (uid) unfollowUser(user.uid, uid).catch(console.error);
-            }}
-            onChat={() => {
-              const uid = safeSeats[profileSheetSeat].userId;
-              setProfileSheetSeat(null);
-              if (uid && onMessage) onMessage(uid);
-            }}
-            onGift={() => {
-              const targetUid = safeSeats[profileSheetSeat]?.userId || undefined;
-              setProfileSheetSeat(null);
-              setGiftTargetUid(targetUid);
+            onSendGift={() => {
+              if (miniProfileUser) {
+                setGiftTargetUid(miniProfileUser.id);
+              }
+              setMiniProfileUser(null);
               setShowGiftPanel(true);
             }}
-            onInvite={() => {
-              handleInviteToSeat(user.uid, profileSheetSeat);
-              setProfileSheetSeat(null);
+            onProfile={() => {
+              showToast(`Viewing ${miniProfileUser.name}'s profile...`);
             }}
-            onLeaveSeat={() => {
-              handleSeatAction("kick", profileSheetSeat);
-              setProfileSheetSeat(null);
+            onChat={() => {
+              const uid = miniProfileUser.id;
+              setMiniProfileUser(null);
+              if (uid && onMessage) onMessage(uid);
             }}
-            onKick={() => {
-              const uid = safeSeats[profileSheetSeat].userId;
-              if (uid) kickFromSeat(roomId, profileSheetSeat).catch(console.error);
-              setProfileSheetSeat(null);
+            onOpenVoice={() => {
+              showToast(`Opening ${miniProfileUser.name}'s voice...`);
+              setMiniProfileUser(null);
             }}
-            onToggleMute={() => {
-              const seat = safeSeats[profileSheetSeat];
-              toggleMuteSeat(roomId, profileSheetSeat, !seat.isMuted).catch(console.error);
+            onMention={() => {
+              if (miniProfileUser) {
+                setInputText(inputText + `@${miniProfileUser.name} `);
+                setOpenInputCounter((c) => c + 1);
+                setMiniProfileUser(null);
+              }
             }}
-            onMakeAdmin={() => {
-              const uid = safeSeats[profileSheetSeat].userId;
-              if (uid) setAdmin(roomId, uid).catch(console.error);
-            }}
-            showToast={showToast}
           />
         )}
 
@@ -1310,16 +1339,13 @@ function RoleBadge({ role }: { role: "owner" | "admin" | "user" }) {
   return null;
 }
 
-/* ─── COMPACT SEAT GRID (10/15/20 same size, moved up) ─── */
+/* ─── COMPACT SEAT GRID ─── */
 function SeatGridInline({
   room, userUid, hasControl, speakingUids, voiceJoined, hashCode, onSeatTap,
   officialUids, ghostUids,
 }: {
-  room: Room;
-  userUid: string;
-  hasControl: boolean;
-  speakingUids: Set<number>;
-  voiceJoined: boolean;
+  room: Room; userUid: string; hasControl: boolean;
+  speakingUids: Set<number>; voiceJoined: boolean;
   hashCode: (s: string) => number;
   onSeatTap: (i: number, seat: RoomSeat) => void;
   officialUids?: Set<string>;
@@ -1328,44 +1354,32 @@ function SeatGridInline({
   const rawCount = (room as any).maxMics || room.seats?.length || 20;
   const seatCount = rawCount >= 20 ? 20 : rawCount >= 15 ? 15 : 10;
   const seatsArray = Array.isArray(room.seats) ? room.seats : [];
-
   const SEAT_SIZE = "min(12.5vw, 48px)";
 
   return (
-    <div
-      style={{
-        position: "relative",
-        zIndex: 2,
-        flexShrink: 0,
-        padding: "4px 12px 2px",
-        display: "grid",
-        gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-        columnGap: 6,
-        rowGap: 10,
-      }}
-    >
+    <div style={{
+      position: "relative", zIndex: 2, flexShrink: 0,
+      padding: "4px 12px 2px", display: "grid",
+      gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+      columnGap: 6, rowGap: 10,
+    }}>
       {Array.from({ length: seatCount }, (_, i) => {
         const seat: RoomSeat = seatsArray[i] || {
           index: i, userId: null, username: null, avatar: null,
           isMuted: false, isLocked: false, isSpeaking: false,
         };
-
         const isSpeaking = seat.userId
           ? voiceJoined
             ? speakingUids.has(Math.abs(hashCode(seat.userId)) % 1000000)
             : speakingUids.has(i)
           : false;
-
         const isGhost = seat.userId ? ghostUids?.has(seat.userId) || false : false;
         const isGhostMe = isGhost && seat.userId === userUid;
         const display = isGhost && !isGhostMe ? { ...seat, userId: null, username: null, avatar: null } : seat;
-
         const occupied = !!display.userId;
         const role = display.userId ? getUserRole(room, display.userId) : "user";
         const isOfficial = display.userId ? officialUids?.has(display.userId) || false : false;
-
-        const clickable =
-          hasControl || display.userId === userUid || (!display.userId && !display.isLocked);
+        const clickable = hasControl || display.userId === userUid || (!display.userId && !display.isLocked);
 
         return (
           <div
@@ -1374,51 +1388,31 @@ function SeatGridInline({
             onClick={() => clickable && onSeatTap(i, seat)}
             style={{
               opacity: isGhost ? (isGhostMe ? 0.4 : 0) : 1,
-              textAlign: "center",
-              cursor: clickable ? "pointer" : "default",
-              userSelect: "none",
-              minWidth: 0,
-              position: "relative",
-              height: 66,
+              textAlign: "center", cursor: clickable ? "pointer" : "default",
+              userSelect: "none", minWidth: 0, position: "relative", height: 66,
             }}
           >
             <div style={{ position: "relative", width: SEAT_SIZE, height: SEAT_SIZE, margin: "0 auto" }}>
-              <div
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  borderRadius: "50%",
-                  background: occupied ? "transparent" : "rgba(220,236,255,0.22)",
-                  border: occupied
-                    ? isSpeaking ? "3px solid #34d399" : "3px solid #ffd53c"
-                    : display.isLocked
-                    ? "1.5px solid rgba(255,213,60,0.7)"
-                    : "1px solid rgba(255,255,255,0.25)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  boxShadow: occupied
-                    ? isSpeaking ? "0 0 14px rgba(52,211,153,0.75)" : "0 0 10px rgba(255,213,60,0.4)"
-                    : "inset 0 0 12px #ffffff12",
-                  overflow: "hidden",
-                  transition: "all 0.2s",
-                }}
-              >
+              <div style={{
+                width: "100%", height: "100%", borderRadius: "50%",
+                background: occupied ? "transparent" : "rgba(220,236,255,0.22)",
+                border: occupied
+                  ? isSpeaking ? "3px solid #34d399" : "3px solid #ffd53c"
+                  : display.isLocked ? "1.5px solid rgba(255,213,60,0.7)" : "1px solid rgba(255,255,255,0.25)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                boxShadow: occupied
+                  ? isSpeaking ? "0 0 14px rgba(52,211,153,0.75)" : "0 0 10px rgba(255,213,60,0.4)"
+                  : "inset 0 0 12px #ffffff12",
+                overflow: "hidden", transition: "all 0.2s",
+              }}>
                 {occupied ? (
                   isValidImgUrl(display.avatar) ? (
-                    <img
-                      src={getSafeAvatarUrl(display.avatar)}
-                      alt=""
-                      style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
-                    />
-                  ) : (
-                    <span style={{ fontSize: 18 }}>👤</span>
-                  )
+                    <img src={getSafeAvatarUrl(display.avatar)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
+                  ) : <span style={{ fontSize: 18 }}>👤</span>
                 ) : (
                   <Mic size={18} strokeWidth={2} color="#f6fbff" />
                 )}
               </div>
-
               {display.isLocked && !occupied && (
                 <span style={{ position: "absolute", fontSize: 10, bottom: 0, right: 0, pointerEvents: "none" }}>🔒</span>
               )}
@@ -1443,21 +1437,11 @@ function SeatGridInline({
                 }}>🛡️</span>
               )}
             </div>
-
-            <div
-              style={{
-                fontSize: 9.5,
-                lineHeight: "13px",
-                height: 13,
-                fontWeight: "bold",
-                marginTop: 3,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                textShadow: "0 2px 4px #000",
-                color: "#fff",
-              }}
-            >
+            <div style={{
+              fontSize: 9.5, lineHeight: "13px", height: 13, fontWeight: "bold",
+              marginTop: 3, whiteSpace: "nowrap", overflow: "hidden",
+              textOverflow: "ellipsis", textShadow: "0 2px 4px #000", color: "#fff",
+            }}>
               {occupied && display.username ? cleanName(display.username) : `No.${i + 1}`}
             </div>
           </div>
@@ -1500,58 +1484,30 @@ function ChatSectionInline({
   }, [messages, keyboardHeight]);
 
   return (
-    <div
-      style={{
-        position: "relative",
-        zIndex: 2,
-        flex: 1,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column",
-        gap: 4,
-        padding: "2px 12px 6px",
-        marginBottom: keyboardHeight > 0 ? keyboardHeight + 6 : bottomHidden ? 8 : 68,
-        overflow: "hidden",
-        transition: "margin-bottom 0.15s ease",
-      }}
-    >
-      <div
-        style={{
-          flexShrink: 0,
-          background: "rgba(0,0,0,0.45)",
-          color: "#34d399",
-          padding: "5px 10px",
-          borderRadius: 8,
-          fontSize: 11.5,
-          fontWeight: 600,
-          border: "1px solid rgba(255,255,255,0.12)",
-          backdropFilter: "blur(6px)",
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-        }}
-      >
+    <div style={{
+      position: "relative", zIndex: 2, flex: 1, minHeight: 0,
+      display: "flex", flexDirection: "column", gap: 4,
+      padding: "2px 12px 6px",
+      marginBottom: keyboardHeight > 0 ? keyboardHeight + 6 : bottomHidden ? 8 : 68,
+      overflow: "hidden", transition: "margin-bottom 0.15s ease",
+    }}>
+      <div style={{
+        flexShrink: 0, background: "rgba(0,0,0,0.45)", color: "#34d399",
+        padding: "5px 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 600,
+        border: "1px solid rgba(255,255,255,0.12)", backdropFilter: "blur(6px)",
+        whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+      }}>
         Announcement : <span>{announcement}</span>
       </div>
 
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-          overflowY: "auto",
-          overscrollBehavior: "contain",
-          padding: "2px 2px 8px",
-          scrollbarWidth: "none",
-        }}
-      >
+      <div style={{
+        flex: 1, minHeight: 0, display: "flex", flexDirection: "column",
+        gap: 8, overflowY: "auto", overscrollBehavior: "contain",
+        padding: "2px 2px 8px", scrollbarWidth: "none",
+      }}>
         {messages.map((msg, i) => {
-          const isEnterRoom =
-            msg.type === "join" || msg.text?.toLowerCase().includes("enter the room");
-          const isWelcome =
-            msg.type === "welcome" || msg.text?.toLowerCase().includes("welcome to the room");
+          const isEnterRoom = msg.type === "join" || msg.text?.toLowerCase().includes("enter the room");
+          const isWelcome = msg.type === "welcome" || msg.text?.toLowerCase().includes("welcome to the room");
 
           if (isEnterRoom) {
             return (
@@ -1625,12 +1581,12 @@ function ChatSectionInline({
   );
 }
 
-/* ─── Bottom Bar ─── */
+/* ─── Bottom Bar (🔧 FIX: toolbar stays visible when chat opens) ─── */
 function BottomBarInline({
   inputText, setInputText, isMuted, isSpeakerOff, isOnSeat,
   onSendChat, onSendEmoji, onOpenGiftPanel,
   onMicToggle, onSpeakerToggle, onOpenRoomTools, onFloatEmoji,
-  onInputStateChange, onEmojiStateChange,
+  onInputStateChange, onEmojiStateChange, openInputSignal,
 }: {
   room: Room;
   user: UserProfile;
@@ -1648,6 +1604,7 @@ function BottomBarInline({
   onFloatEmoji?: (e: string) => void;
   onInputStateChange?: (open: boolean) => void;
   onEmojiStateChange?: (open: boolean) => void;
+  openInputSignal?: number;
 }) {
   const [showEmoji, setShowEmoji] = useState(false);
   const [inputOpen, setInputOpen] = useState(false);
@@ -1665,17 +1622,20 @@ function BottomBarInline({
     return () => window.visualViewport?.removeEventListener("resize", h);
   }, []);
 
-  useEffect(() => {
-    onInputStateChange?.(inputOpen);
-  }, [inputOpen]);
-
-  useEffect(() => {
-    onEmojiStateChange?.(showEmoji);
-  }, [showEmoji]);
+  useEffect(() => { onInputStateChange?.(inputOpen); }, [inputOpen]);
+  useEffect(() => { onEmojiStateChange?.(showEmoji); }, [showEmoji]);
 
   useEffect(() => {
     if (inputOpen) setTimeout(() => inputRef.current?.focus(), 80);
   }, [inputOpen]);
+
+  // 🆕 Mention → auto-open chat input
+  useEffect(() => {
+    if (openInputSignal && openInputSignal > 0) {
+      setInputOpen(true);
+      setShowEmoji(false);
+    }
+  }, [openInputSignal]);
 
   const micActive = isOnSeat && !isMuted;
   const speakerActive = !isSpeakerOff;
@@ -1697,13 +1657,14 @@ function BottomBarInline({
         />
       )}
 
+      {/* Chat input – floats ABOVE toolbar when no keyboard */}
       {inputOpen && (
         <div
           style={{
             position: "fixed",
             left: 12,
             right: 12,
-            bottom: keyboardHeight > 0 ? keyboardHeight + 8 : 12,
+            bottom: keyboardHeight > 0 ? keyboardHeight + 8 : 78,
             maxWidth: 456,
             margin: "0 auto",
             zIndex: 1450,
@@ -1764,16 +1725,15 @@ function BottomBarInline({
         </div>
       )}
 
-      {!inputOpen && !showEmoji && keyboardHeight === 0 && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 0, left: 0, right: 0,
-            maxWidth: 480, margin: "0 auto", zIndex: 1000,
-            padding: "6px 12px 12px",
-            background: "linear-gradient(to top, rgba(0,0,0,0.75), transparent)",
-          }}
-        >
+      {/* 🔧 Toolbar – only hides when emoji or keyboard open (not on chat) */}
+      {!showEmoji && keyboardHeight === 0 && (
+        <div style={{
+          position: "fixed",
+          bottom: 0, left: 0, right: 0,
+          maxWidth: 480, margin: "0 auto", zIndex: 1000,
+          padding: "6px 12px 12px",
+          background: "linear-gradient(to top, rgba(0,0,0,0.75), transparent)",
+        }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
             <button onClick={onSpeakerToggle} style={toolStyle}>
               {speakerActive ? <Volume2 size={19} color="#fff" /> : <VolumeX size={19} color="#fff" />}
@@ -1842,94 +1802,7 @@ function BottomBarInline({
   );
 }
 
-/* ─── User Profile Sheet ─── */
-function UserProfileSheetInline({
-  seatIndex, seat, viewerRole, isFollowing, onClose, onFollow, onUnfollow,
-  onChat, onGift, onInvite, onKick, onToggleMute, onMakeAdmin,
-}: {
-  seatIndex: number; seat: RoomSeat; viewerRole: "owner" | "admin" | "user";
-  isFollowing: boolean;
-  onClose: () => void; onFollow: () => void; onUnfollow: () => void;
-  onChat: () => void; onGift: () => void; onInvite: () => void;
-  onLeaveSeat: () => void; onKick: () => void;
-  onToggleMute: () => void; onMakeAdmin: () => void;
-  showToast: (m: string, t?: string, i?: string) => void;
-}) {
-  const occupied = !!seat.userId;
-  const name = seat.username || `Seat ${seatIndex + 1}`;
-
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed", inset: 0, zIndex: 1950,
-        background: "rgba(0,0,0,0.65)", display: "flex",
-        alignItems: "flex-end", justifyContent: "center",
-        maxWidth: 430, margin: "0 auto",
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%", background: "#1e1b2e",
-          borderTopLeftRadius: 22, borderTopRightRadius: 22,
-          padding: "16px 18px 26px", color: "#fff",
-          animation: "slideUp 0.22s ease",
-        }}
-      >
-        <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.2)", margin: "0 auto 14px" }} />
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <div style={{
-            width: 58, height: 58, borderRadius: "50%", overflow: "hidden",
-            border: "2px solid #ffd53c", background: "#312e81",
-            display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26,
-          }}>
-            {isValidImgUrl(seat.avatar) ? (
-              <img src={getSafeAvatarUrl(seat.avatar)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            ) : "👤"}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>{name}</div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 2 }}>
-              {occupied ? `Seat No.${seatIndex + 1}` : `Seat No.${seatIndex + 1} • Empty`}
-            </div>
-          </div>
-          <button onClick={onClose} style={{ background: "rgba(255,255,255,0.1)", border: "none", color: "#fff", width: 32, height: 32, borderRadius: 16, fontSize: 16, cursor: "pointer" }}>✕</button>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 18 }}>
-          {occupied ? (
-            <>
-              <SheetBtn label={isFollowing ? "Unfollow" : "Follow"} onClick={isFollowing ? onUnfollow : onFollow} />
-              <SheetBtn label="Chat" onClick={onChat} />
-              <SheetBtn label="Send Gift 🎁" onClick={onGift} />
-              <SheetBtn label={seat.isMuted ? "Unmute" : "Mute"} onClick={onToggleMute} />
-              {viewerRole === "owner" && <SheetBtn label="Make Admin" onClick={onMakeAdmin} />}
-              {(viewerRole === "owner" || viewerRole === "admin") && (
-                <SheetBtn label="Remove from Mic" danger onClick={onKick} />
-              )}
-            </>
-          ) : (
-            <SheetBtn label="Invite to Seat" onClick={onInvite} />
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SheetBtn({ label, onClick, danger }: { label: string; onClick: () => void; danger?: boolean }) {
-  return (
-    <button onClick={onClick} style={{
-      padding: "11px 10px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.12)",
-      background: danger ? "rgba(239,68,68,0.15)" : "rgba(255,255,255,0.07)",
-      color: danger ? "#fca5a5" : "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer",
-      fontFamily: "inherit",
-    }}>{label}</button>
-  );
-}
-
-/* ─── Room Profile Sheet ─── */
+/* ─── Room Profile Sheet (unchanged) ─── */
 function RoomProfileSheetInline({
   room, user, onClose, showToast,
 }: {
