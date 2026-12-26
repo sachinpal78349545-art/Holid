@@ -1,3 +1,5 @@
+// src/lib/adminService.ts
+
 import {
   ref,
   get,
@@ -14,9 +16,9 @@ import { db } from "./firebase";
 
 export const SUPER_ADMIN_USER_ID = "306623582";
 
-// =====================================================
-// TYPES
-// =====================================================
+// ─────────────────────────────────────────────
+// USER TYPES
+// ─────────────────────────────────────────────
 
 export interface UserProfile {
   uid: string;
@@ -31,6 +33,12 @@ export interface UserProfile {
   online: boolean;
   lastSeen: number;
   createdAt: number;
+
+  username?: string;
+  age?: number;
+  gender?: string;
+  country?: string;
+  bio?: string;
 
   isBanned?: boolean;
   banUntil?: number | null;
@@ -60,7 +68,28 @@ export interface UserProfile {
       imageUrl?: string;
     }
   >;
+
+  [key: string]: any;
 }
+
+export interface AdminUserProfileUpdate {
+  name?: string;
+  username?: string;
+  userId?: string;
+  email?: string;
+  age?: number;
+  gender?: string;
+  country?: string;
+  bio?: string;
+  level?: number;
+  xp?: number;
+  coins?: number;
+  avatar?: string;
+}
+
+// ─────────────────────────────────────────────
+// RECHARGE TYPES
+// ─────────────────────────────────────────────
 
 export interface RechargeRequest {
   id: string;
@@ -80,8 +109,13 @@ export interface RechargeRequest {
   rejectReason?: string;
 }
 
+// ─────────────────────────────────────────────
+// ROOM TYPES
+// ─────────────────────────────────────────────
+
 export interface Room {
   id: string;
+  roomCode?: string;
   name: string;
   topic: string;
   host: string;
@@ -96,12 +130,9 @@ export interface Room {
   isOfficial?: boolean;
 }
 
-export interface CreateOfficialRoomData {
-  name: string;
-  topic?: string;
-  category?: string;
-  coverEmoji?: string;
-}
+// ─────────────────────────────────────────────
+// OTHER TYPES
+// ─────────────────────────────────────────────
 
 export interface GlobalAlert {
   id: string;
@@ -149,11 +180,12 @@ export interface RewardPayload {
   rarity?: string;
 }
 
-// =====================================================
-// HELPER: REMOVE UNDEFINED VALUES
-// Firebase Realtime Database does not accept undefined.
-// =====================================================
+// ─────────────────────────────────────────────
+// HELPERS
+// ─────────────────────────────────────────────
 
+// Firebase Realtime Database does not accept undefined values.
+// Remove undefined values recursively before writing.
 function cleanUndefined(value: any): any {
   if (Array.isArray(value)) {
     return value.map(cleanUndefined);
@@ -162,9 +194,9 @@ function cleanUndefined(value: any): any {
   if (value && typeof value === "object") {
     const result: Record<string, any> = {};
 
-    Object.entries(value).forEach(([key, val]) => {
-      if (val !== undefined) {
-        result[key] = cleanUndefined(val);
+    Object.entries(value).forEach(([key, child]) => {
+      if (child !== undefined) {
+        result[key] = cleanUndefined(child);
       }
     });
 
@@ -174,9 +206,9 @@ function cleanUndefined(value: any): any {
   return value;
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // USERS
-// =====================================================
+// ─────────────────────────────────────────────
 
 export async function getAllUsers(): Promise<UserProfile[]> {
   try {
@@ -198,7 +230,9 @@ export async function getAllUsers(): Promise<UserProfile[]> {
   } catch (error: any) {
     console.error("Error fetching users:", error);
 
-    if (error.message?.includes("permission_denied")) {
+    if (
+      error.message?.includes("permission_denied")
+    ) {
       throw new Error(
         "Permission denied: Check Firebase security rules."
       );
@@ -216,12 +250,14 @@ export async function searchUsers(
 
   if (!q) return all;
 
-  return all.filter((u) =>
+  return all.filter((user) =>
     [
-      u.name,
-      u.email,
-      u.userId,
-      u.uid,
+      user.name,
+      user.username,
+      user.email,
+      user.userId,
+      user.uid,
+      user.country,
     ].some((value) =>
       String(value || "").toLowerCase().includes(q)
     )
@@ -232,20 +268,42 @@ export async function getUser(
   uid: string
 ): Promise<UserProfile | null> {
   try {
+    if (!uid) return null;
+
     const snap = await get(ref(db, `users/${uid}`));
 
-    return snap.exists()
-      ? { ...snap.val(), uid }
-      : null;
+    if (!snap.exists()) return null;
+
+    return {
+      ...snap.val(),
+      uid,
+    } as UserProfile;
   } catch (error) {
     console.error("Error fetching user:", error);
     throw error;
   }
 }
 
-// =====================================================
-// REWARD GIFTS
-// =====================================================
+// FIX: This function was missing and caused the Vercel build error.
+export async function updateUserProfile(
+  uid: string,
+  data: AdminUserProfileUpdate
+): Promise<void> {
+  if (!uid) {
+    throw new Error("User UID is required");
+  }
+
+  const updates: Record<string, any> = {
+    ...cleanUndefined(data),
+    updatedAt: Date.now(),
+  };
+
+  await update(ref(db, `users/${uid}`), updates);
+}
+
+// ─────────────────────────────────────────────
+// REWARD GIFTS AND STORE
+// ─────────────────────────────────────────────
 
 export const FALLBACK_REWARD_GIFTS: RewardGift[] = [
   { id: "rose", emoji: "🌹", name: "Rose", cost: 10 },
@@ -263,7 +321,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "👑",
     category: "frame",
     price: 1000,
-    preview: "conic-gradient(from 0deg, #FFD700, #FFA500, #FF8C00, #FFD700)",
+    preview:
+      "conic-gradient(from 0deg, #FFD700, #FFA500, #FF8C00, #FFD700)",
     rarity: "legendary",
   },
   {
@@ -272,7 +331,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "💡",
     category: "frame",
     price: 1000,
-    preview: "conic-gradient(from 0deg, #00ff88, #00ffff, #8a2be2, #00ff88)",
+    preview:
+      "conic-gradient(from 0deg, #00ff88, #00ffff, #8a2be2, #00ff88)",
     rarity: "epic",
   },
   {
@@ -281,7 +341,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "🔥",
     category: "frame",
     price: 1000,
-    preview: "conic-gradient(from 0deg, #ff4500, #ff8c00, #ff0000, #ff4500)",
+    preview:
+      "conic-gradient(from 0deg, #ff4500, #ff8c00, #ff0000, #ff4500)",
     rarity: "epic",
   },
   {
@@ -290,7 +351,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "❄️",
     category: "frame",
     price: 1000,
-    preview: "conic-gradient(from 0deg, #00bfff, #e0f7fa, #4fc3f7, #00bfff)",
+    preview:
+      "conic-gradient(from 0deg, #00bfff, #e0f7fa, #4fc3f7, #00bfff)",
     rarity: "rare",
   },
   {
@@ -299,7 +361,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "🌌",
     category: "frame",
     price: 1000,
-    preview: "conic-gradient(from 0deg, #6a0dad, #1e90ff, #ff00ff, #6a0dad)",
+    preview:
+      "conic-gradient(from 0deg, #6a0dad, #1e90ff, #ff00ff, #6a0dad)",
     rarity: "legendary",
   },
   {
@@ -308,7 +371,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "⚡",
     category: "entry",
     price: 300,
-    preview: "linear-gradient(135deg, #FFD700, #FF6B35)",
+    preview:
+      "linear-gradient(135deg, #FFD700, #FF6B35)",
     rarity: "common",
   },
   {
@@ -317,7 +381,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "⭐",
     category: "entry",
     price: 600,
-    preview: "linear-gradient(135deg, #6C5CE7, #A29BFE)",
+    preview:
+      "linear-gradient(135deg, #6C5CE7, #A29BFE)",
     rarity: "rare",
   },
   {
@@ -326,7 +391,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "🦅",
     category: "entry",
     price: 1000,
-    preview: "linear-gradient(135deg, #FF6B35, #FF1744)",
+    preview:
+      "linear-gradient(135deg, #FF6B35, #FF1744)",
     rarity: "epic",
   },
   {
@@ -335,7 +401,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "🌀",
     category: "entry",
     price: 1800,
-    preview: "linear-gradient(135deg, #0D47A1, #6C5CE7, #E040FB)",
+    preview:
+      "linear-gradient(135deg, #0D47A1, #6C5CE7, #E040FB)",
     rarity: "legendary",
   },
   {
@@ -344,7 +411,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "🌙",
     category: "theme",
     price: 400,
-    preview: "linear-gradient(180deg, #0D1B2A, #1B2838)",
+    preview:
+      "linear-gradient(180deg, #0D1B2A, #1B2838)",
     rarity: "common",
   },
   {
@@ -353,7 +421,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "🌸",
     category: "theme",
     price: 700,
-    preview: "linear-gradient(180deg, #2D1B38, #1A0F2E)",
+    preview:
+      "linear-gradient(180deg, #2D1B38, #1A0F2E)",
     rarity: "rare",
   },
   {
@@ -362,7 +431,8 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
     icon: "🌌",
     category: "theme",
     price: 2500,
-    preview: "linear-gradient(180deg, #0A2E1A, #1A0F2E, #0D1B4A)",
+    preview:
+      "linear-gradient(180deg, #0A2E1A, #1A0F2E, #0D1B4A)",
     rarity: "legendary",
   },
 ];
@@ -370,7 +440,9 @@ export const REWARD_STORE_ITEMS: RewardStoreItem[] = [
 export async function getRewardGifts(): Promise<RewardGift[]> {
   const snap = await get(ref(db, "appConfig/gifts"));
 
-  if (!snap.exists()) return FALLBACK_REWARD_GIFTS;
+  if (!snap.exists()) {
+    return FALLBACK_REWARD_GIFTS;
+  }
 
   const gifts = Object.values(
     snap.val() as Record<string, RewardGift>
@@ -381,9 +453,9 @@ export async function getRewardGifts(): Promise<RewardGift[]> {
   return gifts.length ? gifts : FALLBACK_REWARD_GIFTS;
 }
 
-// =====================================================
-// REWARD ASSISTANT
-// =====================================================
+// ─────────────────────────────────────────────
+// SEND REWARD TO USER
+// ─────────────────────────────────────────────
 
 export async function sendRewardToUser(
   uid: string,
@@ -398,9 +470,12 @@ export async function sendRewardToUser(
 
   if (
     payload.kind === "diamonds" &&
-    (!payload.amount ||
+    (
+      !Number.isFinite(payload.amount) ||
+      !payload.amount ||
       payload.amount < 1 ||
-      payload.amount > 100000000)
+      payload.amount > 100000000
+    )
   ) {
     throw new Error("Enter a valid diamond amount");
   }
@@ -412,13 +487,19 @@ export async function sendRewardToUser(
     throw new Error("Upload a PNG reward image");
   }
 
+  if (
+    payload.kind === "store_item" &&
+    !payload.itemId
+  ) {
+    throw new Error("Select a store item");
+  }
+
   const rewardId =
     `reward_${Date.now()}_${Math.random()
       .toString(36)
       .slice(2, 8)}`;
 
   const now = Date.now();
-
   const conversationId = `reward_assistant_${uid}`;
 
   const rewardRecord = cleanUndefined({
@@ -430,7 +511,7 @@ export async function sendRewardToUser(
     status: "delivered",
   });
 
-  // Add diamonds safely
+  // Add diamonds using a transaction.
   if (payload.kind === "diamonds") {
     await runTransaction(
       ref(db, `users/${uid}/coins`),
@@ -441,7 +522,6 @@ export async function sendRewardToUser(
 
   const updates: Record<string, any> = {};
 
-  // Store inventory
   if (
     payload.kind === "store_item" &&
     payload.itemId
@@ -464,13 +544,13 @@ export async function sendRewardToUser(
 
   updates[
     `users/${uid}/transactions/${txId}`
-  ] = {
+  ] = cleanUndefined({
     id: txId,
     type: "gift_received",
     amount: payload.amount || 0,
     description: `Reward Assistant: ${payload.title}`,
     timestamp: now,
-  };
+  });
 
   updates[
     `notifications/${uid}/reward_${rewardId}`
@@ -491,16 +571,19 @@ export async function sendRewardToUser(
     },
   };
 
-  updates[`adminRewardHistory/${rewardId}`] =
-    rewardRecord;
+  updates[
+    `adminRewardHistory/${rewardId}`
+  ] = rewardRecord;
 
-  // Reward assistant conversation
+  // Create or update Reward Assistant conversation.
   const conversationSnap = await get(
     ref(db, `conversations/${conversationId}`)
   );
 
   if (!conversationSnap.exists()) {
-    updates[`conversations/${conversationId}`] = {
+    updates[
+      `conversations/${conversationId}`
+    ] = {
       id: conversationId,
       participants: [
         uid,
@@ -551,7 +634,6 @@ export async function sendRewardToUser(
     `userConvs/${uid}/${conversationId}`
   ] = true;
 
-  // Create assistant message
   const messageKey = push(
     ref(db, `messages/${conversationId}`)
   ).key;
@@ -585,26 +667,29 @@ export async function sendRewardToUser(
     },
   });
 
-  // Final safety check before Firebase update
+  // Remove any remaining undefined fields before Firebase update.
   await update(ref(db), cleanUndefined(updates));
 
   return rewardId;
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // COINS
-// =====================================================
+// ─────────────────────────────────────────────
 
 export async function setUserCoins(
   uid: string,
   coins: number
 ): Promise<void> {
+  if (!uid) throw new Error("User UID is required");
+
   if (!Number.isFinite(coins) || coins < 0) {
     throw new Error("Invalid coin amount");
   }
 
   await update(ref(db, `users/${uid}`), {
     coins,
+    updatedAt: Date.now(),
   });
 }
 
@@ -612,6 +697,8 @@ export async function addCoins(
   uid: string,
   amount: number
 ): Promise<void> {
+  if (!uid) throw new Error("User UID is required");
+
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error("Invalid coin amount");
   }
@@ -623,9 +710,9 @@ export async function addCoins(
   });
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // USER MODERATION
-// =====================================================
+// ─────────────────────────────────────────────
 
 export async function banUser(
   uid: string,
@@ -633,26 +720,51 @@ export async function banUser(
   reason: string,
   durationHours?: number
 ): Promise<void> {
-  const banUntil = durationHours
-    ? Date.now() + durationHours * 3600 * 1000
-    : null;
+  if (!uid) throw new Error("User UID is required");
+
+  if (!reason.trim()) {
+    throw new Error("Ban reason is required");
+  }
+
+  if (
+    durationHours !== undefined &&
+    (
+      !Number.isFinite(durationHours) ||
+      durationHours <= 0
+    )
+  ) {
+    throw new Error("Invalid ban duration");
+  }
+
+  const now = Date.now();
+
+  const banUntil =
+    durationHours !== undefined
+      ? now + durationHours * 3600 * 1000
+      : null;
 
   await update(ref(db, `users/${uid}`), {
     isBanned: true,
     banUntil,
-    banReason: reason,
-    bannedBy: adminUid,
+    banReason: reason.trim(),
+    bannedBy: adminUid || "admin",
+    bannedAt: now,
+    updatedAt: now,
   });
 }
 
 export async function unbanUser(
   uid: string
 ): Promise<void> {
+  if (!uid) throw new Error("User UID is required");
+
   await update(ref(db, `users/${uid}`), {
     isBanned: false,
     banUntil: null,
     banReason: null,
     bannedBy: null,
+    bannedAt: null,
+    updatedAt: Date.now(),
   });
 }
 
@@ -660,8 +772,12 @@ export async function shadowBanUser(
   uid: string,
   enabled: boolean
 ): Promise<void> {
+  if (!uid) throw new Error("User UID is required");
+
   await update(ref(db, `users/${uid}`), {
     shadowBanned: enabled,
+    shadowBannedAt: enabled ? Date.now() : null,
+    updatedAt: Date.now(),
   });
 }
 
@@ -669,8 +785,12 @@ export async function deviceBanUser(
   uid: string,
   enabled: boolean
 ): Promise<void> {
+  if (!uid) throw new Error("User UID is required");
+
   await update(ref(db, `users/${uid}`), {
     deviceBanned: enabled,
+    deviceBannedAt: enabled ? Date.now() : null,
+    updatedAt: Date.now(),
   });
 }
 
@@ -678,14 +798,17 @@ export async function setOfficialRole(
   uid: string,
   isOfficial: boolean
 ): Promise<void> {
+  if (!uid) throw new Error("User UID is required");
+
   await update(ref(db, `users/${uid}`), {
     globalRole: isOfficial ? "official" : "user",
+    updatedAt: Date.now(),
   });
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // CUSTOM BADGES
-// =====================================================
+// ─────────────────────────────────────────────
 
 export async function setCustomBadge(
   uid: string,
@@ -696,6 +819,10 @@ export async function setCustomBadge(
     imageUrl?: string;
   }
 ): Promise<void> {
+  if (!uid || !badge.id) {
+    throw new Error("User UID and badge ID are required");
+  }
+
   await set(
     ref(db, `users/${uid}/customBadges/${badge.id}`),
     cleanUndefined(badge)
@@ -711,9 +838,9 @@ export async function removeCustomBadge(
   );
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // RECHARGE REQUESTS
-// =====================================================
+// ─────────────────────────────────────────────
 
 export function subscribeRechargeRequests(
   cb: (requests: RechargeRequest[]) => void
@@ -751,10 +878,6 @@ export async function approveRechargeRequest(
   adminUid: string,
   request: RechargeRequest
 ): Promise<void> {
-  if (request.status !== "pending") {
-    throw new Error("Recharge request is not pending");
-  }
-
   await update(
     ref(db, `rechargeRequests/${requestId}`),
     {
@@ -797,16 +920,16 @@ export async function rejectRechargeRequest(
   );
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // ROOMS
-// =====================================================
+// ─────────────────────────────────────────────
 
 export function subscribeRooms(
   cb: (rooms: Room[]) => void
 ): () => void {
-  const roomsRef = ref(db, "rooms");
+  const r = ref(db, "rooms");
 
-  const listener = onValue(roomsRef, (snap) => {
+  const listener = onValue(r, (snap) => {
     if (!snap.exists()) {
       cb([]);
       return;
@@ -829,150 +952,143 @@ export function subscribeRooms(
     cb(rooms);
   });
 
-  return () => off(roomsRef, "value", listener);
+  return () => off(r, "value", listener);
 }
 
-// =====================================================
-// CREATE OFFICIAL ROOM WITH UNIQUE 5-DIGIT ID
-// =====================================================
+// Generate a unique five-digit room code.
+async function generateUniqueRoomCode(): Promise<string> {
+  const snap = await get(ref(db, "rooms"));
+  const rooms = snap.exists() ? snap.val() : {};
 
-export async function createOfficialRoom(
-  data: CreateOfficialRoomData
-): Promise<string> {
-  const name = data.name.trim();
+  const existingCodes = new Set(
+    Object.values(rooms as Record<string, any>).map(
+      (room: any) => String(room.roomCode || "")
+    )
+  );
 
-  if (!name) {
-    throw new Error("Room name is required");
-  }
-
-  let roomId = "";
-  let attempts = 0;
-
-  while (attempts < 100) {
-    const candidate = String(
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const code = String(
       Math.floor(10000 + Math.random() * 90000)
     );
 
-    const existing = await get(
-      ref(db, `rooms/${candidate}`)
-    );
-
-    if (!existing.exists()) {
-      roomId = candidate;
-      break;
+    if (!existingCodes.has(code)) {
+      return code;
     }
-
-    attempts++;
   }
 
-  if (!roomId) {
-    throw new Error("Could not generate a unique Room ID");
+  throw new Error(
+    "Could not generate a unique room code. Try again."
+  );
+}
+
+// Create an official room from the admin panel.
+export async function createOfficialRoom(data: {
+  name: string;
+  topic?: string;
+  host: string;
+  hostId: string;
+  category?: string;
+  coverEmoji?: string;
+  announcement?: string;
+}): Promise<Room> {
+  if (!data.name.trim()) {
+    throw new Error("Room name is required");
+  }
+
+  if (!data.host.trim() || !data.hostId.trim()) {
+    throw new Error("Room host details are required");
+  }
+
+  const roomRef = push(ref(db, "rooms"));
+
+  if (!roomRef.key) {
+    throw new Error("Could not create room");
   }
 
   const now = Date.now();
+  const roomCode = await generateUniqueRoomCode();
 
-  const roomData: Room = {
-    id: roomId,
-    name,
-    topic: data.topic?.trim() || "Official Nimo Chat Room",
-    host: "Galaxy Admin",
-    hostId: SUPER_ADMIN_USER_ID,
+  const room: Room = {
+    id: roomRef.key,
+    roomCode,
+    name: data.name.trim(),
+    topic: data.topic || "",
+    host: data.host.trim(),
+    hostId: data.hostId.trim(),
     listeners: 0,
     isLive: false,
     createdAt: now,
-    category: data.category?.trim() || "Official",
-    coverEmoji: data.coverEmoji || "🌌",
+    category: data.category || "Official",
+    coverEmoji: data.coverEmoji || "🎤",
+    announcement: data.announcement || "",
     isPrivate: false,
     isOfficial: true,
   };
 
   const updates: Record<string, any> = {};
 
-  updates[`rooms/${roomId}`] = roomData;
+  updates[`rooms/${roomRef.key}`] = room;
 
-  updates[`appConfig/officialRooms/${roomId}`] = {
-    roomId,
-    name,
+  updates[
+    `appConfig/officialRooms/${roomRef.key}`
+  ] = {
+    roomId: roomRef.key,
+    roomCode,
     addedAt: now,
-    createdBy: SUPER_ADMIN_USER_ID,
   };
-
-  updates[`users/${SUPER_ADMIN_USER_ID}/hasRoom`] = true;
-  updates[`users/${SUPER_ADMIN_USER_ID}/myRoomId`] = roomId;
 
   await update(ref(db), updates);
 
-  return roomId;
+  return room;
 }
-
-// =====================================================
-// DELETE ROOM
-// =====================================================
 
 export async function deleteRoom(
   roomId: string
 ): Promise<void> {
-  if (!roomId) {
-    throw new Error("Room ID is required");
-  }
+  if (!roomId) throw new Error("Room ID is required");
 
   const roomSnap = await get(
     ref(db, `rooms/${roomId}`)
   );
 
-  if (!roomSnap.exists()) {
-    throw new Error("Room not found");
-  }
+  if (roomSnap.exists()) {
+    const hostId = roomSnap.val().hostId;
 
-  const room = roomSnap.val();
-
-  const updates: Record<string, null> = {
-    [`rooms/${roomId}`]: null,
-    [`roomMessages/${roomId}`]: null,
-    [`appConfig/officialRooms/${roomId}`]: null,
-  };
-
-  if (room.hostId) {
-    const userSnap = await get(
-      ref(db, `users/${room.hostId}`)
-    );
-
-    if (
-      userSnap.exists() &&
-      userSnap.val()?.myRoomId === roomId
-    ) {
-      updates[`users/${room.hostId}/hasRoom`] = null;
-      updates[`users/${room.hostId}/myRoomId`] = null;
+    if (hostId) {
+      await update(ref(db, `users/${hostId}`), {
+        hasRoom: false,
+        myRoomId: null,
+      });
     }
   }
 
+  const updates: Record<string, any> = {};
+
+  updates[`rooms/${roomId}`] = null;
+  updates[`roomMessages/${roomId}`] = null;
+  updates[`appConfig/officialRooms/${roomId}`] = null;
+
   await update(ref(db), updates);
 }
-
-// =====================================================
-// WIPE EMPTY ROOMS
-// Official rooms are protected.
-// =====================================================
 
 export async function wipeDummyRooms(): Promise<number> {
   const snap = await get(ref(db, "rooms"));
 
   if (!snap.exists()) return 0;
 
-  const val = snap.val();
+  const val = snap.val() as Record<string, any>;
 
   let count = 0;
-
   const batch: Record<string, null> = {};
 
   for (const id of Object.keys(val)) {
     const room = val[id];
-
     const listeners = room.listeners || 0;
 
-    if (listeners === 0 && !room.isOfficial) {
+    if (listeners === 0) {
       batch[`rooms/${id}`] = null;
       batch[`roomMessages/${id}`] = null;
+      batch[`appConfig/officialRooms/${id}`] = null;
       count++;
     }
   }
@@ -984,27 +1100,26 @@ export async function wipeDummyRooms(): Promise<number> {
   return count;
 }
 
-// =====================================================
-// OFFICIAL ROOM ON / OFF
-// =====================================================
-
 export async function setOfficialRoom(
   roomId: string,
   isOfficial: boolean
 ): Promise<void> {
-  if (!roomId) {
-    throw new Error("Room ID is required");
-  }
+  if (!roomId) throw new Error("Room ID is required");
 
   await update(ref(db, `rooms/${roomId}`), {
     isOfficial,
   });
 
   if (isOfficial) {
+    const roomSnap = await get(
+      ref(db, `rooms/${roomId}`)
+    );
+
     await set(
       ref(db, `appConfig/officialRooms/${roomId}`),
       {
         roomId,
+        roomCode: roomSnap.val()?.roomCode || "",
         addedAt: Date.now(),
       }
     );
@@ -1015,9 +1130,9 @@ export async function setOfficialRoom(
   }
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // MAINTENANCE MODE
-// =====================================================
+// ─────────────────────────────────────────────
 
 export async function setMaintenanceMode(
   enabled: boolean,
@@ -1054,25 +1169,30 @@ export function subscribeMaintenanceMode(
   return () => off(r, "value", listener);
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // AUTO ENTRY ROOM
-// =====================================================
+// ─────────────────────────────────────────────
 
 export async function setAutoEntryRoom(
   roomId: string | null
 ): Promise<void> {
-  await set(ref(db, "appConfig/autoEntryRoom"), roomId);
+  await set(
+    ref(db, "appConfig/autoEntryRoom"),
+    roomId
+  );
 }
 
 export async function getAutoEntryRoom(): Promise<string | null> {
-  const snap = await get(ref(db, "appConfig/autoEntryRoom"));
+  const snap = await get(
+    ref(db, "appConfig/autoEntryRoom")
+  );
 
   return snap.exists() ? snap.val() : null;
 }
 
-// =====================================================
+// ─────────────────────────────────────────────
 // GLOBAL ALERTS
-// =====================================================
+// ─────────────────────────────────────────────
 
 export async function sendGlobalAlert(
   message: string,
@@ -1103,7 +1223,10 @@ export function subscribeGlobalAlerts(
       return;
     }
 
-    const val = snap.val() as Record<string, GlobalAlert>;
+    const val = snap.val() as Record<
+      string,
+      GlobalAlert
+    >;
 
     const list = Object.values(val).sort(
       (a, b) => b.createdAt - a.createdAt
@@ -1133,9 +1256,9 @@ export async function toggleGlobalAlert(
   );
 }
 
-// =====================================================
-// ADMIN STATS
-// =====================================================
+// ─────────────────────────────────────────────
+// ADMIN DASHBOARD STATS
+// ─────────────────────────────────────────────
 
 export async function getAdminStats(): Promise<{
   totalUsers: number;
@@ -1166,7 +1289,7 @@ export async function getAdminStats(): Promise<{
     totalUsers = users.length;
 
     onlineUsers = users.filter(
-      (u) => u.online
+      (user) => user.online
     ).length;
   }
 
@@ -1181,7 +1304,7 @@ export async function getAdminStats(): Promise<{
     totalRooms = rooms.length;
 
     liveRooms = rooms.filter(
-      (r) => r.isLive
+      (room) => room.isLive
     ).length;
   }
 
@@ -1190,13 +1313,16 @@ export async function getAdminStats(): Promise<{
 
   if (rechargesSnap.exists()) {
     const recharges = Object.values(
-      rechargesSnap.val() as Record<string, RechargeRequest>
+      rechargesSnap.val() as Record<
+        string,
+        RechargeRequest
+      >
     );
 
     totalRecharges = recharges.length;
 
     pendingRecharges = recharges.filter(
-      (r) => r.status === "pending"
+      (request) => request.status === "pending"
     ).length;
   }
 
