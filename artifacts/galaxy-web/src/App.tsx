@@ -956,7 +956,7 @@ function AppInner() {
           )}
         </div>
 
-        {!chatActive &&
+        {!chatActive &&p
           ["home", "explore", "rooms", "chats", "mine"].includes(page) &&
           !subPage && (
             <nav
@@ -972,7 +972,7 @@ function AppInner() {
                 padding: "0 10px",
                 borderRadius: 40,
                 background: "transparent",
-                backgroundImage: "url('/Bottembar.jpg')",
+                backgroundImage: "url('/Bottembar.png')",
                 backgroundSize: "100% 100%",
                 backgroundRepeat: "no-repeat",
                 backgroundPosition: "center",
