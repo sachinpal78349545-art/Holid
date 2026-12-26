@@ -1,7 +1,6 @@
 // src/components/MiniProfileUI.tsx
-// Mini Profile Bottom Sheet – Portal + inline styles (robust)
-import React, { useState, useRef, useEffect } from "react";
-import { createPortal } from "react-dom";
+// Mini Profile Bottom Sheet – Profile only (no room stage / seats / room DP)
+import React, { useState, useRef } from "react";
 
 export interface MiniProfileUser {
   id: string;
@@ -35,27 +34,26 @@ interface FloatingEmoji {
   delay: number;
 }
 
-// ─── Icons ───
-const ProfileIcon = () => (
-  <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24">
+const ProfileIcon: React.FC = () => (
+  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
     <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z" />
   </svg>
 );
 
-const ChatIcon = () => (
-  <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24">
+const ChatIcon: React.FC = () => (
+  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
     <path d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2z" />
   </svg>
 );
 
-const VoiceIcon = () => (
-  <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24">
+const VoiceIcon: React.FC = () => (
+  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
     <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 7.97v8.05A4.47 4.47 0 0016.5 12zM14 3.23v2.06a7 7 0 010 13.42v2.06a9 9 0 000-17.54z" />
   </svg>
 );
 
-const GiftIcon = () => (
-  <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
+const GiftIcon: React.FC = () => (
+  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
     <path
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -80,21 +78,6 @@ export default function MiniProfileUI({
   const [floats, setFloats] = useState<FloatingEmoji[]>([]);
   const giftBtnRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    setFollowing(user.isFollowing || false);
-    setFollowers(user.followersCount || 0);
-  }, [user.id, user.isFollowing, user.followersCount]);
-
-  // body scroll lock
-  useEffect(() => {
-    if (!visible) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [visible]);
-
   if (!visible) return null;
 
   const toggleFollow = () => {
@@ -117,326 +100,155 @@ export default function MiniProfileUI({
       top,
       delay: i * 0.07,
     }));
-    setFloats((prev) => [...prev, ...newFloats]);
+    setFloats(prev => [...prev, ...newFloats]);
     onSendGift?.();
     setTimeout(() => {
-      setFloats((prev) => prev.filter((f) => !newFloats.find((n) => n.id === f.id)));
+      setFloats(prev => prev.filter(f => !newFloats.find(n => n.id === f.id)));
     }, 1400);
   };
 
   const genderSymbol = user.gender?.toLowerCase() === "female" ? "♀" : "♂";
 
-  const iconBtnStyle: React.CSSProperties = {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: 6,
-    background: "none",
-    border: "none",
-    cursor: "pointer",
-    padding: 0,
-  };
-
-  const iconCircle = (color: string): React.CSSProperties => ({
-    width: 36,
-    height: 36,
-    borderRadius: "50%",
-    background: `${color}26`,
-    color,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-  });
-
-  const iconLabelStyle: React.CSSProperties = {
-    fontSize: 11,
-    fontWeight: 600,
-    color: "#334155",
-  };
-
-  const content = (
+  return (
     <div
+      className="fixed inset-0 z-[1200] flex items-end justify-center"
+      style={{ height: "100dvh", fontFamily: "'Inter', sans-serif" }}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 2147483000,
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-        background: "rgba(0, 0, 0, 0.5)",
-        fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-        boxSizing: "border-box",
-      }}
     >
-      <style>{`
-        @keyframes mpFloatUp {
-          0% { transform: translateY(0) scale(0.7); opacity: 1; }
-          100% { transform: translateY(-130px) scale(1.25); opacity: 0; }
-        }
-        .mp-gift-pop {
-          position: fixed;
-          pointer-events: none;
-          font-size: 20px;
-          animation: mpFloatUp 1.3s ease-out forwards;
-          z-index: 2147483001;
-        }
-      `}</style>
+      {/* Dark backdrop */}
+      <div className="absolute inset-0 bg-black/50" />
 
       {/* Bottom Sheet */}
       <div
-        onClick={(e) => e.stopPropagation()}
+        onClick={e => e.stopPropagation()}
+        className="relative w-full max-w-[430px] max-h-[90dvh] overflow-y-auto bg-gradient-to-b from-[#f8f9ff] to-[#eef1fb] rounded-t-[28px] pt-16 px-4 shadow-[0_-12px_35px_rgba(0,0,0,0.55)]"
         style={{
-          position: "relative",
-          width: "100%",
-          maxWidth: 430,
-          background: "linear-gradient(180deg, #f8f9ff 0%, #eef1fb 100%)",
-          borderRadius: "28px 28px 0 0",
-          padding: "56px 16px calc(20px + env(safe-area-inset-bottom, 0px))",
-          boxShadow: "0 -12px 35px rgba(0, 0, 0, 0.55)",
-          maxHeight: "92vh",
-          overflowY: "auto",
-          boxSizing: "border-box",
+          paddingBottom: "calc(1.25rem + env(safe-area-inset-bottom, 16px))",
         }}
       >
-        {/* Handle */}
-        <div
-          style={{
-            position: "absolute",
-            top: 12,
-            left: "50%",
-            transform: "translateX(-50%)",
-            width: 48,
-            height: 6,
-            borderRadius: 3,
-            background: "#cbd5e1",
-          }}
-        />
+        {/* Animations & decorative styles */}
+        <style>{`
+          @keyframes floatUp {
+            0% { transform: translateY(0) scale(0.7); opacity: 1; }
+            100% { transform: translateY(-130px) scale(1.25); opacity: 0; }
+          }
+          .gift-pop {
+            position: fixed;
+            pointer-events: none;
+            font-size: 20px;
+            animation: floatUp 1.3s ease-out forwards;
+            z-index: 9999;
+          }
+          .mp-crown-frame {
+            background: linear-gradient(145deg, #fde047 0%, #f59e0b 35%, #a855f7 70%, #ec4899 100%);
+            padding: 4px;
+            box-shadow: 0 0 22px rgba(245, 158, 11, 0.45), 0 0 35px rgba(168, 85, 247, 0.35);
+          }
+          .mp-top1-ribbon {
+            background: linear-gradient(90deg, #991b1b 0%, #dc2626 50%, #991b1b 100%);
+            border: 1.5px solid #fbbf24;
+            box-shadow: 0 2px 10px rgba(220, 38, 38, 0.6);
+          }
+        `}</style>
+
+        {/* Top Handle */}
+        <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto absolute top-3 left-1/2 -translate-x-1/2" />
 
         {/* Overlapping Avatar */}
-        <div
-          style={{
-            position: "absolute",
-            top: -44,
-            left: "50%",
-            transform: "translateX(-50%)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-          }}
-        >
-          <div style={{ position: "relative" }}>
-            <div
-              style={{
-                position: "absolute",
-                top: -16,
-                left: "50%",
-                transform: "translateX(-50%)",
-                fontSize: 20,
-                zIndex: 10,
-              }}
-            >
-              👑
-            </div>
-            <div style={{ position: "absolute", left: -16, top: 16, fontSize: 18, color: "#f59e0b" }}>🌿</div>
-            <div
-              style={{
-                position: "absolute",
-                right: -16,
-                top: 16,
-                fontSize: 18,
-                color: "#f59e0b",
-                transform: "scaleX(-1)",
-              }}
-            >
-              🌿
-            </div>
+        <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none">
+          <div className="relative">
+            <div className="absolute -top-4 left-1/2 -translate-x-1/2 text-xl z-10">👑</div>
+            <div className="absolute -left-4 top-4 text-amber-500 text-lg">🌿</div>
+            <div className="absolute -right-4 top-4 text-amber-500 text-lg scale-x-[-1]">🌿</div>
 
-            <div
-              style={{
-                width: 80,
-                height: 80,
-                borderRadius: "50%",
-                padding: 4,
-                background: "linear-gradient(145deg, #fde047 0%, #f59e0b 35%, #a855f7 70%, #ec4899 100%)",
-                boxShadow:
-                  "0 0 22px rgba(245,158,11,0.45), 0 0 35px rgba(168,85,247,0.35)",
-                boxSizing: "border-box",
-              }}
-            >
-              <div
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  borderRadius: "50%",
-                  background: "#fff",
-                  padding: 4,
-                  boxSizing: "border-box",
-                }}
-              >
+            <div className="w-20 h-20 rounded-full mp-crown-frame">
+              <div className="w-full h-full rounded-full bg-white p-1">
                 <img
                   src={user.avatar}
                   alt={user.name}
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    borderRadius: "50%",
-                    objectFit: "cover",
-                  }}
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = `https://i.pravatar.cc/180?u=${user.id}`;
-                  }}
+                  className="w-full h-full rounded-full object-cover"
                 />
               </div>
             </div>
 
-            <div
-              style={{
-                position: "absolute",
-                bottom: -8,
-                left: "50%",
-                transform: "translateX(-50%)",
-                padding: "2px 10px",
-                borderRadius: 6,
-                background: "linear-gradient(90deg, #991b1b 0%, #dc2626 50%, #991b1b 100%)",
-                border: "1.5px solid #fbbf24",
-                fontSize: 10,
-                fontWeight: 900,
-                color: "#fde68a",
-                letterSpacing: "0.5px",
-                whiteSpace: "nowrap",
-                boxShadow: "0 2px 10px rgba(220,38,38,0.6)",
-              }}
-            >
+            <div className="mp-top1-ribbon absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded text-[10px] font-black text-amber-200 tracking-wider whitespace-nowrap z-20">
               TOP 1
             </div>
           </div>
         </div>
 
-        {/* Name + Badges */}
-        <div style={{ marginTop: 40, display: "flex", flexDirection: "column", alignItems: "center" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <h2 style={{ fontSize: 20, fontWeight: 800, color: "#0f172a", margin: 0 }}>
+        {/* Profile Info */}
+        <div className="mt-2 flex flex-col items-center">
+          <div className="flex items-center gap-2 relative z-10">
+            <h2 className="text-[20px] font-extrabold text-slate-900 tracking-tight">
               ❤️ {user.name} ❤️
             </h2>
-            <span
-              style={{
-                background: "#38bdf8",
-                color: "#fff",
-                fontSize: 11,
-                fontWeight: 800,
-                padding: "2px 8px",
-                borderRadius: 999,
-              }}
-            >
+            <span className="bg-sky-400 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-full">
               {genderSymbol} {user.age ?? ""}
             </span>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
-            <span
-              style={{
-                background: "#8b5a2b",
-                color: "#fef3c7",
-                fontSize: 11,
-                fontWeight: 700,
-                padding: "4px 14px",
-                borderRadius: 999,
-                border: "1px solid rgba(252,211,77,0.5)",
-              }}
-            >
+          {/* Level + Role badges */}
+          <div className="flex items-center gap-2.5 mt-2.5 relative z-10">
+            <span className="bg-[#8b5a2b] text-amber-100 text-[11px] font-bold px-3.5 py-1 rounded-full border border-amber-300/50 shadow-sm">
               💎 Lv.{user.level ?? 1}
             </span>
             {user.role && (
-              <span
-                style={{
-                  background: "#f59e0b",
-                  color: "#fff",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: "4px 14px",
-                  borderRadius: 999,
-                }}
-              >
+              <span className="bg-amber-500 text-white text-[11px] font-bold px-3.5 py-1 rounded-full shadow-sm">
                 {user.role}
               </span>
             )}
           </div>
 
-          <p style={{ margin: "12px 0 0", fontSize: 12, color: "#64748b", fontWeight: 500 }}>
+          {/* ID | Followers */}
+          <p className="mt-3 text-xs text-slate-500 font-medium text-center break-all">
             Id: {user.id} |{" "}
-            <span style={{ fontWeight: 600, color: "#334155" }}>{followers} Followers</span>
+            <span className="font-semibold text-slate-700">
+              {followers} Followers
+            </span>
           </p>
         </div>
 
         {/* 4 Action Icons */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
-            gap: 8,
-            marginTop: 20,
-            padding: "0 4px",
-          }}
-        >
-          <button onClick={onProfile} style={iconBtnStyle}>
-            <div style={iconCircle("#10b981")}>
+        <div className="grid grid-cols-4 gap-2 mt-5 px-1">
+          <button onClick={onProfile} className="flex flex-col items-center gap-1.5 group">
+            <div className="w-9 h-9 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition">
               <ProfileIcon />
             </div>
-            <span style={iconLabelStyle}>Profile</span>
+            <span className="text-[11px] font-semibold text-slate-700">Profile</span>
           </button>
-          <button onClick={onChat} style={iconBtnStyle}>
-            <div style={iconCircle("#22c55e")}>
+
+          <button onClick={onChat} className="flex flex-col items-center gap-1.5 group">
+            <div className="w-9 h-9 rounded-full bg-green-500/15 text-green-600 flex items-center justify-center group-hover:scale-110 transition">
               <ChatIcon />
             </div>
-            <span style={iconLabelStyle}>Chat</span>
+            <span className="text-[11px] font-semibold text-slate-700">Chat</span>
           </button>
-          <button onClick={onOpenVoice} style={iconBtnStyle}>
-            <div style={iconCircle("#6366f1")}>
+
+          <button onClick={onOpenVoice} className="flex flex-col items-center gap-1.5 group">
+            <div className="w-9 h-9 rounded-full bg-indigo-500/15 text-indigo-600 flex items-center justify-center group-hover:scale-110 transition">
               <VoiceIcon />
             </div>
-            <span style={iconLabelStyle}>Open Voice</span>
+            <span className="text-[11px] font-semibold text-slate-700">Open Voice</span>
           </button>
-          <button onClick={onMention} style={iconBtnStyle}>
-            <div
-              style={{
-                ...iconCircle("#f59e0b"),
-                fontWeight: 800,
-                fontSize: 18,
-                fontFamily: "'Inter', sans-serif",
-              }}
-            >
+
+          <button onClick={onMention} className="flex flex-col items-center gap-1.5 group">
+            <div className="w-9 h-9 rounded-full bg-amber-500/15 text-amber-600 flex items-center justify-center group-hover:scale-110 transition font-extrabold text-lg">
               @
             </div>
-            <span style={iconLabelStyle}>Mention</span>
+            <span className="text-[11px] font-semibold text-slate-700">Mention</span>
           </button>
         </div>
 
-        {/* Bottom 2 Buttons */}
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 20 }}>
+        {/* Bottom Buttons */}
+        <div className="flex items-center gap-3 mt-5">
           <button
             onClick={toggleFollow}
-            style={{
-              flex: 1,
-              padding: "12px 0",
-              borderRadius: 999,
-              border: following
-                ? "2px solid #10b981"
-                : "2px solid rgba(245,158,11,0.8)",
-              background: following ? "#10b981" : "#fff",
-              color: following ? "#fff" : "#d97706",
-              fontSize: 14,
-              fontWeight: 800,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              cursor: "pointer",
-              fontFamily: "'Inter', sans-serif",
-            }}
+            className={`flex-1 py-3 rounded-full border-2 font-extrabold text-sm flex items-center justify-center gap-1.5 transition active:scale-95 ${
+              following
+                ? "bg-emerald-500 text-white border-emerald-500"
+                : "border-amber-500/80 bg-white text-amber-600 hover:bg-amber-50"
+            }`}
           >
             <span>{following ? "✓" : "+"}</span>
             <span>{following ? "Following" : "Follow"}</span>
@@ -445,54 +257,31 @@ export default function MiniProfileUI({
           <button
             ref={giftBtnRef}
             onClick={handleGift}
-            style={{
-              flex: 1.35,
-              padding: "12px 0",
-              borderRadius: 999,
-              border: "none",
-              background: "linear-gradient(90deg, #fbbf24 0%, #facc15 100%)",
-              color: "#0f172a",
-              fontSize: 14,
-              fontWeight: 800,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              cursor: "pointer",
-              boxShadow: "0 4px 14px rgba(245,158,11,0.35)",
-              fontFamily: "'Inter', sans-serif",
-            }}
+            className="flex-[1.35] py-3 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-md shadow-amber-500/30 hover:brightness-105 transition active:scale-95"
           >
             <GiftIcon />
             <span>Send Gifts</span>
           </button>
         </div>
 
-        {/* Home indicator */}
-        <div
-          style={{
-            width: 112,
-            height: 4,
-            background: "rgba(148,163,184,0.6)",
-            borderRadius: 999,
-            margin: "16px auto 0",
-          }}
-        />
+        {/* Bottom Indicator */}
+        <div className="w-28 h-1 bg-slate-400/60 rounded-full mx-auto mt-4" />
       </div>
 
-      {/* Floating emojis */}
-      {floats.map((f) => (
+      {/* Floating gift emojis */}
+      {floats.map(f => (
         <span
           key={f.id}
-          className="mp-gift-pop"
-          style={{ left: f.left, top: f.top, animationDelay: `${f.delay}s` }}
+          className="gift-pop"
+          style={{
+            left: f.left,
+            top: f.top,
+            animationDelay: `${f.delay}s`,
+          }}
         >
           {f.emoji}
         </span>
       ))}
     </div>
   );
-
-  // 🆕 Mount directly on body – escapes any parent transform/overflow
-  return createPortal(content, document.body);
 }
