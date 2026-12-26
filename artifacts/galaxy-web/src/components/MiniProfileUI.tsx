@@ -1,6 +1,6 @@
 // src/components/MiniProfileUI.tsx
-// Mini Profile Bottom Sheet – Profile only (no room stage / seats / room DP)
 import React, { useState, useRef } from "react";
+import { createPortal } from "react-dom";
 
 export interface MiniProfileUser {
   id: string;
@@ -78,7 +78,7 @@ export default function MiniProfileUI({
   const [floats, setFloats] = useState<FloatingEmoji[]>([]);
   const giftBtnRef = useRef<HTMLButtonElement>(null);
 
-  if (!visible) return null;
+  if (!visible || typeof document === "undefined") return null;
 
   const toggleFollow = () => {
     const next = !following;
@@ -109,10 +109,10 @@ export default function MiniProfileUI({
 
   const genderSymbol = user.gender?.toLowerCase() === "female" ? "♀" : "♂";
 
-  return (
+  const content = (
     <div
-      className="fixed inset-0 z-[1200] flex items-end justify-center"
-      style={{ height: "100dvh", fontFamily: "'Inter', sans-serif" }}
+      className="fixed inset-0 z-[9999] flex items-end justify-center"
+      style={{ fontFamily: "'Inter', sans-serif" }}
       onClick={onClose}
     >
       {/* Dark backdrop */}
@@ -121,12 +121,12 @@ export default function MiniProfileUI({
       {/* Bottom Sheet */}
       <div
         onClick={e => e.stopPropagation()}
-        className="relative w-full max-w-[430px] max-h-[90dvh] overflow-y-auto bg-gradient-to-b from-[#f8f9ff] to-[#eef1fb] rounded-t-[28px] pt-16 px-4 shadow-[0_-12px_35px_rgba(0,0,0,0.55)]"
+        className="relative w-full max-w-[430px] bg-gradient-to-b from-[#f8f9ff] to-[#eef1fb] rounded-t-[28px] px-4 shadow-[0_-12px_35px_rgba(0,0,0,0.55)]"
         style={{
-          paddingBottom: "calc(1.25rem + env(safe-area-inset-bottom, 16px))",
+          paddingTop: "16px",
+          paddingBottom: "calc(16px + env(safe-area-inset-bottom, 16px))",
         }}
       >
-        {/* Animations & decorative styles */}
         <style>{`
           @keyframes floatUp {
             0% { transform: translateY(0) scale(0.7); opacity: 1; }
@@ -137,7 +137,7 @@ export default function MiniProfileUI({
             pointer-events: none;
             font-size: 20px;
             animation: floatUp 1.3s ease-out forwards;
-            z-index: 9999;
+            z-index: 10000;
           }
           .mp-crown-frame {
             background: linear-gradient(145deg, #fde047 0%, #f59e0b 35%, #a855f7 70%, #ec4899 100%);
@@ -152,14 +152,14 @@ export default function MiniProfileUI({
         `}</style>
 
         {/* Top Handle */}
-        <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto absolute top-3 left-1/2 -translate-x-1/2" />
+        <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto mb-2" />
 
-        {/* Overlapping Avatar */}
-        <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none">
-          <div className="relative">
-            <div className="absolute -top-4 left-1/2 -translate-x-1/2 text-xl z-10">👑</div>
-            <div className="absolute -left-4 top-4 text-amber-500 text-lg">🌿</div>
-            <div className="absolute -right-4 top-4 text-amber-500 text-lg scale-x-[-1]">🌿</div>
+        {/* Avatar Section (normal flow, never clipped or behind text) */}
+        <div className="flex flex-col items-center relative z-20">
+          <div className="relative pt-4 pb-1">
+            <div className="absolute -top-1 left-1/2 -translate-x-1/2 text-xl z-30">👑</div>
+            <div className="absolute -left-4 top-7 text-amber-500 text-lg">🌿</div>
+            <div className="absolute -right-4 top-7 text-amber-500 text-lg scale-x-[-1]">🌿</div>
 
             <div className="w-20 h-20 rounded-full mp-crown-frame">
               <div className="w-full h-full rounded-full bg-white p-1">
@@ -171,25 +171,25 @@ export default function MiniProfileUI({
               </div>
             </div>
 
-            <div className="mp-top1-ribbon absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded text-[10px] font-black text-amber-200 tracking-wider whitespace-nowrap z-20">
+            <div className="mp-top1-ribbon absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded text-[10px] font-black text-amber-200 tracking-wider whitespace-nowrap z-30">
               TOP 1
             </div>
           </div>
         </div>
 
         {/* Profile Info */}
-        <div className="mt-2 flex flex-col items-center">
-          <div className="flex items-center gap-2 relative z-10">
-            <h2 className="text-[20px] font-extrabold text-slate-900 tracking-tight">
+        <div className="mt-4 flex flex-col items-center">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[19px] font-extrabold text-slate-900 tracking-tight text-center">
               ❤️ {user.name} ❤️
             </h2>
-            <span className="bg-sky-400 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-full">
+            <span className="bg-sky-400 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0">
               {genderSymbol} {user.age ?? ""}
             </span>
           </div>
 
           {/* Level + Role badges */}
-          <div className="flex items-center gap-2.5 mt-2.5 relative z-10">
+          <div className="flex items-center gap-2.5 mt-2.5">
             <span className="bg-[#8b5a2b] text-amber-100 text-[11px] font-bold px-3.5 py-1 rounded-full border border-amber-300/50 shadow-sm">
               💎 Lv.{user.level ?? 1}
             </span>
@@ -201,7 +201,7 @@ export default function MiniProfileUI({
           </div>
 
           {/* ID | Followers */}
-          <p className="mt-3 text-xs text-slate-500 font-medium text-center break-all">
+          <p className="mt-2.5 text-[11px] text-slate-500 font-medium text-center break-all px-2">
             Id: {user.id} |{" "}
             <span className="font-semibold text-slate-700">
               {followers} Followers
@@ -210,7 +210,7 @@ export default function MiniProfileUI({
         </div>
 
         {/* 4 Action Icons */}
-        <div className="grid grid-cols-4 gap-2 mt-5 px-1">
+        <div className="grid grid-cols-4 gap-2 mt-4 px-1">
           <button onClick={onProfile} className="flex flex-col items-center gap-1.5 group">
             <div className="w-9 h-9 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition">
               <ProfileIcon />
@@ -241,10 +241,10 @@ export default function MiniProfileUI({
         </div>
 
         {/* Bottom Buttons */}
-        <div className="flex items-center gap-3 mt-5">
+        <div className="flex items-center gap-3 mt-4">
           <button
             onClick={toggleFollow}
-            className={`flex-1 py-3 rounded-full border-2 font-extrabold text-sm flex items-center justify-center gap-1.5 transition active:scale-95 ${
+            className={`flex-1 py-2.5 rounded-full border-2 font-extrabold text-sm flex items-center justify-center gap-1.5 transition active:scale-95 ${
               following
                 ? "bg-emerald-500 text-white border-emerald-500"
                 : "border-amber-500/80 bg-white text-amber-600 hover:bg-amber-50"
@@ -257,15 +257,12 @@ export default function MiniProfileUI({
           <button
             ref={giftBtnRef}
             onClick={handleGift}
-            className="flex-[1.35] py-3 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-md shadow-amber-500/30 hover:brightness-105 transition active:scale-95"
+            className="flex-[1.35] py-2.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-md shadow-amber-500/30 hover:brightness-105 transition active:scale-95"
           >
             <GiftIcon />
             <span>Send Gifts</span>
           </button>
         </div>
-
-        {/* Bottom Indicator */}
-        <div className="w-28 h-1 bg-slate-400/60 rounded-full mx-auto mt-4" />
       </div>
 
       {/* Floating gift emojis */}
@@ -284,4 +281,6 @@ export default function MiniProfileUI({
       ))}
     </div>
   );
+
+  return createPortal(content, document.body);
 }
