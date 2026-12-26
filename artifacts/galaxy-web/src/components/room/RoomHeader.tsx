@@ -14,11 +14,38 @@ function isValidUrl(u: string): boolean {
   return u.startsWith("http") || u.startsWith("/") || u.startsWith("data:");
 }
 
+/**
+ * Owner ka numeric ID (userId) resolve karo:
+ * 1) prop (parent se direct)
+ * 2) room.hostUserId
+ * 3) room.roomUsers[hostId].userId
+ * 4) room.id slice (fallback for old rooms)
+ */
+function resolveOwnerNumericId(room: Room, ownerNumericId?: string): string {
+  if (ownerNumericId && String(ownerNumericId).trim()) {
+    return String(ownerNumericId).trim();
+  }
+  const hostUserId = (room as any).hostUserId;
+  if (hostUserId && String(hostUserId).trim()) {
+    return String(hostUserId).trim();
+  }
+  const ownerUid = room.hostId || "";
+  const ownerRu: any = (room.roomUsers as any)?.[ownerUid];
+  if (ownerRu?.userId && String(ownerRu.userId).trim()) {
+    return String(ownerRu.userId).trim();
+  }
+  // last fallback — old room id slice
+  const id = room.id || "";
+  return id.startsWith("room_") ? id.slice(5, 14) : id.slice(0, 9);
+}
+
 interface Props {
   room: Room;
   liveCount: number;
   hasControl: boolean;
   isFollowing: boolean;
+  /** 🆕 Parent se direct owner ka numeric userId (e.g. "306623582") */
+  ownerNumericId?: string;
   onOpenControlPanel: () => void;
   onFollow: () => void;
   onUnfollow: () => void;
@@ -33,6 +60,7 @@ export default function RoomHeader({
   liveCount,
   hasControl,
   isFollowing,
+  ownerNumericId,
   onOpenControlPanel,
   onFollow,
   onUnfollow,
@@ -44,7 +72,9 @@ export default function RoomHeader({
   const previewUsers = Object.values(room.roomUsers || {}).slice(0, 1);
   const avatarEmoji = room.coverEmoji || "🎵";
   const avatarSrc = getSafeAvatarUrl(room.roomAvatar);
-  const roomIdText = (room.id || "").slice(5, 14).toUpperCase();
+
+  // 🆕 Owner ka numeric ID (same as Main Profile)
+  const roomIdText = resolveOwnerNumericId(room, ownerNumericId);
 
   return (
     <div
