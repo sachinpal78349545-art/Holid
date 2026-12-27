@@ -43,6 +43,8 @@ export interface Conversation {
   lastSeen?: Record<string, number>;
 }
 
+const SYSTEM_BOT_UIDS = ["galaxy_official_system", "GALAXY_OFFICIAL"];
+
 export function subscribeConversations(
   userId: string,
   cb: (convs: Conversation[]) => void,
@@ -109,6 +111,7 @@ export function subscribeConversations(
 }
 
 export function subscribeMessages(convId: string, cb: (msgs: ChatMessage[]) => void): () => void {
+  if (!convId) { cb([]); return () => {}; }
   const r = ref(db, `messages/${convId}`);
   onValue(r, snap => {
     if (!snap.exists()) { cb([]); return; }
@@ -118,6 +121,63 @@ export function subscribeMessages(convId: string, cb: (msgs: ChatMessage[]) => v
     cb(msgs);
   });
   return () => off(r);
+}
+
+// ─── NEW: ensure conversation exists (supports synthetic "uidA_uidB" id) ───
+async function ensureConversationExists(convId: string, senderId: string): Promise<boolean> {
+  if (!convId) return false;
+
+  const convRef = ref(db, `conversations/${convId}`);
+  const snap = await get(convRef);
+  const val = snap.exists() ? snap.val() : null;
+
+  if (val && Array.isArray(val.participants) && val.participants.length > 1) {
+    return true;
+  }
+
+  // Synthetic ID support: "uidA_uidB"
+  const parts = convId.split("_");
+  if (parts.length !== 2 || !parts.includes(senderId)) return false;
+
+  const otherUid = parts[0] === senderId ? parts[1] : parts[0];
+  if (!otherUid || otherUid === senderId) return false;
+
+  const [sSnap, oSnap] = await Promise.all([
+    get(ref(db, `users/${senderId}`)),
+    get(ref(db, `users/${otherUid}`)),
+  ]);
+  const s = sSnap.exists() ? sSnap.val() : {};
+  const o = oSnap.exists() ? oSnap.val() : {};
+
+  await update(convRef, {
+    participants: [senderId, otherUid],
+    participantNames: [s.name || "User", o.name || "User"],
+    participantAvatars: [s.avatar || "", o.avatar || ""],
+    lastMessage: val?.lastMessage || "",
+    lastTime: val?.lastTime || Date.now(),
+    unread: val?.unread || { [senderId]: 0, [otherUid]: 0 },
+  });
+
+  await Promise.all([
+    set(ref(db, `userConvs/${senderId}/${convId}`), true),
+    set(ref(db, `userConvs/${otherUid}/${convId}`), true),
+  ]);
+
+  return true;
+}
+
+function isSystemConversation(conv: any, senderId: string): boolean {
+  if (!conv) return false;
+
+  if (conv.participantIsSystem && Object.values(conv.participantIsSystem).some(Boolean)) {
+    return true;
+  }
+
+  const participants: string[] = conv.participants || [];
+  const otherUid = participants.find((p: string) => p !== senderId);
+  if (otherUid && SYSTEM_BOT_UIDS.includes(otherUid)) return true;
+
+  return false;
 }
 
 async function checkMutualFollow(senderUid: string, convId: string): Promise<boolean> {
@@ -137,6 +197,19 @@ async function checkMutualFollow(senderUid: string, convId: string): Promise<boo
   return senderFollowing.includes(otherUid) && otherFollowing.includes(senderUid);
 }
 
+async function canSendToConversation(senderId: string, convId: string): Promise<void> {
+  const ok = await ensureConversationExists(convId, senderId);
+  if (!ok) throw new Error("Conversation not found");
+
+  const convSnap = await get(ref(db, `conversations/${convId}`));
+  const conv = convSnap.exists() ? convSnap.val() : null;
+
+  if (isSystemConversation(conv, senderId)) return; // system/bot conv → allowed
+
+  const allowed = await checkMutualFollow(senderId, convId);
+  if (!allowed) throw new Error("Chat locked: mutual follow required");
+}
+
 export async function sendMessage(convId: string, senderId: string, text: string, type: "text" | "emoji" | "system" = "text", replyTo?: { id: string; text: string; senderName: string }): Promise<void> {
   if (type === "system") {
     const senderSnap = await get(ref(db, `users/${senderId}`));
@@ -145,8 +218,7 @@ export async function sendMessage(convId: string, senderId: string, text: string
     const hasGiftContext = text.startsWith("sent ");
     if (!isSA && !hasGiftContext) throw new Error("Unauthorized system message");
   } else {
-    const allowed = await checkMutualFollow(senderId, convId);
-    if (!allowed) throw new Error("Chat locked: mutual follow required");
+    await canSendToConversation(senderId, convId);
   }
 
   const senderSnap = await get(ref(db, `users/${senderId}`));
@@ -171,27 +243,24 @@ export async function sendMessage(convId: string, senderId: string, text: string
     } catch (e) { console.warn("Status update error:", e); }
   }, 800);
 
-  await update(ref(db, `conversations/${convId}`), {
-    lastMessage: type === "emoji" ? text : text.slice(0, 60),
-    lastMessageType: type,
-    lastTime: Date.now(),
-  });
-
   const convSnap = await get(ref(db, `conversations/${convId}`));
   if (convSnap.exists()) {
     const conv = convSnap.val();
-    const otherId = conv.participants.find((p: string) => p !== senderId);
-    if (otherId) {
-      const unread = conv.unread || {};
-      unread[otherId] = (unread[otherId] || 0) + 1;
-      await update(ref(db, `conversations/${convId}`), { unread });
-    }
+    const otherId = (conv.participants || []).find((p: string) => p !== senderId);
+    const unread = { ...(conv.unread || {}) };
+    if (otherId) unread[otherId] = (unread[otherId] || 0) + 1;
+
+    await update(ref(db, `conversations/${convId}`), {
+      lastMessage: type === "emoji" ? text : text.slice(0, 60),
+      lastMessageType: type,
+      lastTime: Date.now(),
+      unread,
+    });
   }
 }
 
 export async function sendImageMessage(convId: string, senderId: string, file: File): Promise<void> {
-  const allowed = await checkMutualFollow(senderId, convId);
-  if (!allowed) throw new Error("Chat locked: mutual follow required");
+  await canSendToConversation(senderId, convId);
 
   const senderSnap = await get(ref(db, `users/${senderId}`));
   const senderData = senderSnap.exists() ? senderSnap.val() : {};
@@ -211,21 +280,19 @@ export async function sendImageMessage(convId: string, senderId: string, file: F
     status: "sent",
   });
 
-  await update(ref(db, `conversations/${convId}`), {
-    lastMessage: "📷 Image",
-    lastMessageType: "image",
-    lastTime: Date.now(),
-  });
-
   const convSnap = await get(ref(db, `conversations/${convId}`));
   if (convSnap.exists()) {
     const conv = convSnap.val();
-    const otherId = conv.participants.find((p: string) => p !== senderId);
-    if (otherId) {
-      const unread = conv.unread || {};
-      unread[otherId] = (unread[otherId] || 0) + 1;
-      await update(ref(db, `conversations/${convId}`), { unread });
-    }
+    const otherId = (conv.participants || []).find((p: string) => p !== senderId);
+    const unread = { ...(conv.unread || {}) };
+    if (otherId) unread[otherId] = (unread[otherId] || 0) + 1;
+
+    await update(ref(db, `conversations/${convId}`), {
+      lastMessage: "📷 Image",
+      lastMessageType: "image",
+      lastTime: Date.now(),
+      unread,
+    });
   }
 }
 
@@ -268,12 +335,10 @@ export async function getOrCreateConversation(uid1: string, uid2: string): Promi
 
 /**
  * Send a message from "Galaxy Official" system bot to a user's chat.
- * Creates the conversation if it doesn't exist.
- * Bypasses mutual-follow restriction since it's a system bot.
  */
 const GALAXY_BOT_UID  = "galaxy_official_system";
 const GALAXY_BOT_NAME = "Galaxy Official";
-const GALAXY_BOT_AVATAR = "https://i.imgur.com/7FMSHuH.png"; // Galaxy app icon
+const GALAXY_BOT_AVATAR = "https://i.imgur.com/7FMSHuH.png";
 
 export async function sendGalaxyOfficialDM(toUid: string, message: string): Promise<void> {
   try {
@@ -308,7 +373,7 @@ export async function sendGalaxyOfficialDM(toUid: string, message: string): Prom
     });
 
     const conv = convSnap.exists() ? convSnap.val() : {};
-    const unread = conv.unread || {};
+    const unread = { ...(conv.unread || {}) };
     unread[toUid] = (unread[toUid] || 0) + 1;
     await update(convRef, {
       lastMessage: message.slice(0, 80),
@@ -321,18 +386,22 @@ export async function sendGalaxyOfficialDM(toUid: string, message: string): Prom
 }
 
 export async function markConversationRead(convId: string, userId: string): Promise<void> {
+  if (!convId) return;
+  const snap = await get(ref(db, `conversations/${convId}`));
+  if (!snap.exists()) return;
   await update(ref(db, `conversations/${convId}`), {
     [`unread/${userId}`]: 0,
   });
 }
 
-// ─── ✅ Added: markRead (alias for markConversationRead) ─────
 export async function markRead(convId: string, userId: string): Promise<void> {
   return markConversationRead(convId, userId);
 }
 
-// ─── ✅ Added: updateLastSeen ──────────────────────────────
 export async function updateLastSeen(convId: string, userId: string): Promise<void> {
+  if (!convId) return;
+  const snap = await get(ref(db, `conversations/${convId}`));
+  if (!snap.exists()) return;
   await update(ref(db, `conversations/${convId}/lastSeen`), { [userId]: Date.now() });
 }
 
@@ -341,18 +410,21 @@ export async function deleteConversation(convId: string, userId: string): Promis
 }
 
 export async function setTyping(convId: string, userId: string, isTyping: boolean): Promise<void> {
+  if (!convId) return;
+  const snap = await get(ref(db, `conversations/${convId}`));
+  if (!snap.exists()) return;
   await update(ref(db, `conversations/${convId}/typing`), { [userId]: isTyping });
 }
 
 export function subscribeTyping(convId: string, cb: (typing: Record<string, boolean>) => void): () => void {
+  if (!convId) { cb({}); return () => {}; }
   const r = ref(db, `conversations/${convId}/typing`);
   onValue(r, snap => { cb(snap.exists() ? snap.val() : {}); });
   return () => off(r);
 }
 
 export async function sendVoiceMessage(convId: string, senderId: string, file: Blob, duration: number): Promise<void> {
-  const allowed = await checkMutualFollow(senderId, convId);
-  if (!allowed) throw new Error("Chat locked: mutual follow required");
+  await canSendToConversation(senderId, convId);
 
   const senderSnap = await get(ref(db, `users/${senderId}`));
   const senderData = senderSnap.exists() ? senderSnap.val() : {};
@@ -373,21 +445,19 @@ export async function sendVoiceMessage(convId: string, senderId: string, file: B
     status: "sent",
   });
 
-  await update(ref(db, `conversations/${convId}`), {
-    lastMessage: "🎤 Voice message",
-    lastMessageType: "voice",
-    lastTime: Date.now(),
-  });
-
   const convSnap = await get(ref(db, `conversations/${convId}`));
   if (convSnap.exists()) {
     const conv = convSnap.val();
-    const otherId = conv.participants.find((p: string) => p !== senderId);
-    if (otherId) {
-      const unread = conv.unread || {};
-      unread[otherId] = (unread[otherId] || 0) + 1;
-      await update(ref(db, `conversations/${convId}`), { unread });
-    }
+    const otherId = (conv.participants || []).find((p: string) => p !== senderId);
+    const unread = { ...(conv.unread || {}) };
+    if (otherId) unread[otherId] = (unread[otherId] || 0) + 1;
+
+    await update(ref(db, `conversations/${convId}`), {
+      lastMessage: "🎤 Voice message",
+      lastMessageType: "voice",
+      lastTime: Date.now(),
+      unread,
+    });
   }
 }
 
@@ -400,7 +470,18 @@ export async function getUserConversationCount(userId: string): Promise<number> 
   return snap.exists() ? Object.keys(snap.val()).length : 0;
 }
 
-// ─── clearChat (for room messages) ────────────────────────────
-export async function clearChat(roomId: string): Promise<void> {
-  await remove(ref(db, `roomMessages/${roomId}`));
+// Fixed: clear both DM messages and room messages
+export async function clearChat(convOrRoomId: string): Promise<void> {
+  await remove(ref(db, `messages/${convOrRoomId}`));
+  await remove(ref(db, `roomMessages/${convOrRoomId}`));
+
+  const convRef = ref(db, `conversations/${convOrRoomId}`);
+  const snap = await get(convRef);
+  if (snap.exists()) {
+    await update(convRef, {
+      lastMessage: "Chat cleared",
+      lastMessageType: "system",
+      lastTime: Date.now(),
+    });
+  }
 }
