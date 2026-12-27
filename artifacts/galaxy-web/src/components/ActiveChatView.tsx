@@ -1,5 +1,5 @@
 // src/components/ActiveChatView.tsx
-// Shared Active Chat View – ChatsPage + Voice Room MiniProfile dono jagah use hoga
+// Shared Active Chat View – resolves real conversation for new users
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   UserProfile,
@@ -25,6 +25,7 @@ import {
   markRead,
   clearChat,
   updateLastSeen,
+  getOrCreateConversation,
 } from "../lib/chatService";
 import { sendNotification } from "../lib/notificationService";
 import { useToast } from "../lib/toastContext";
@@ -65,7 +66,16 @@ export default function ActiveChatView({
   const { showToast } = useToast();
 
   const otherId = target.uid;
-  const convId = conversation?.id || [user.uid, otherId].sort().join("_");
+
+  // Synthetic ID detection (uid1_uid2) — agar aisa hai toh real conversation resolve karo
+  const syntheticId = [user.uid, otherId].sort().join("_");
+  const initialRealId =
+    conversation?.id && conversation.id !== syntheticId ? conversation.id : null;
+
+  const [resolvedConvId, setResolvedConvId] = useState<string | null>(initialRealId);
+
+  const convId = resolvedConvId || "";
+
   const otherIdx = conversation
     ? conversation.participants[0] === user.uid
       ? 1
@@ -89,14 +99,7 @@ export default function ActiveChatView({
   const [followLoading, setFollowLoading] = useState(false);
   const [otherProfile, setOtherProfile] = useState<UserProfile | null>(null);
   const [chatLocked, setChatLocked] = useState(false);
-  const [isMuted, setIsMuted] = useState<boolean>(() => {
-    try {
-      const map = JSON.parse(localStorage.getItem(`muted_chats_${user.uid}`) || "{}");
-      return !!map[convId];
-    } catch {
-      return false;
-    }
-  });
+  const [isMuted, setIsMuted] = useState<boolean>(false);
 
   const touchStart = useRef<{ x: number; y: number; id: string } | null>(null);
   const msgEnd = useRef<HTMLDivElement>(null);
@@ -106,6 +109,44 @@ export default function ActiveChatView({
   const audioChunks = useRef<Blob[]>([]);
   const recordTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordStartTime = useRef(0);
+
+  // ========== RESOLVE REAL CONVERSATION ==========
+  useEffect(() => {
+    const synth = [user.uid, target.uid].sort().join("_");
+    if (conversation?.id && conversation.id !== synth) {
+      setResolvedConvId(conversation.id);
+      return;
+    }
+    if (!target.uid || target.uid === user.uid) {
+      setResolvedConvId(null);
+      return;
+    }
+
+    let cancelled = false;
+    getOrCreateConversation(user.uid, target.uid)
+      .then((id) => {
+        if (!cancelled) setResolvedConvId(id);
+      })
+      .catch((err) => {
+        console.error("getOrCreateConversation failed:", err);
+        if (!cancelled) showToast("Failed to open chat", "error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [conversation?.id, target.uid, user.uid, showToast]);
+
+  // Mute state load (convId resolve hone par)
+  useEffect(() => {
+    if (!convId) return;
+    try {
+      const map = JSON.parse(localStorage.getItem(`muted_chats_${user.uid}`) || "{}");
+      setIsMuted(!!map[convId]);
+    } catch {
+      setIsMuted(false);
+    }
+  }, [convId, user.uid]);
 
   // ========== EFFECTS ==========
   useEffect(() => {
@@ -149,6 +190,7 @@ export default function ActiveChatView({
   }, [msgs]);
 
   useEffect(() => {
+    if (!convId) return;
     const interval = setInterval(
       () => updateLastSeen(convId, user.uid).catch(() => {}),
       30000,
@@ -158,7 +200,7 @@ export default function ActiveChatView({
 
   // ========== HANDLERS ==========
   const handleSend = async () => {
-    if (!input.trim()) return;
+    if (!input.trim() || !convId) return;
     try {
       const reply = replyingTo
         ? {
@@ -170,7 +212,7 @@ export default function ActiveChatView({
       await sendMessage(convId, user.uid, input.trim(), "text", reply);
       setInput("");
       setReplyingTo(null);
-      setTyping(convId, user.uid, false);
+      setTyping(convId, user.uid, false).catch(() => {});
       incrementStat(user.uid, "messagesSent").catch(console.error);
       if (otherId && !(otherId in SYSTEM_USERS) && !isMuted) {
         sendNotification(otherId, {
@@ -182,20 +224,27 @@ export default function ActiveChatView({
           fromName: user.name,
         }).catch(console.error);
       }
-    } catch {
-      showToast("Failed to send message", "error");
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Failed to send message";
+      console.error("Send failed:", err);
+      if (errMsg.toLowerCase().includes("mutual follow")) {
+        showToast("🔒 Follow each other to unlock chat", "warning");
+      } else {
+        showToast(errMsg || "Failed to send message", "error");
+      }
     }
   };
 
   const handleImageSend = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !convId) return;
     try {
       showToast("Uploading image...", "info", "\u{1F4F7}");
       await sendImageMessage(convId, user.uid, file);
       showToast("Image sent!", "success");
-    } catch {
-      showToast("Failed to send image", "error");
+    } catch (err) {
+      console.error("Image send failed:", err);
+      showToast(err instanceof Error ? err.message : "Failed to send image", "error");
     }
   };
 
@@ -209,6 +258,7 @@ export default function ActiveChatView({
   };
 
   const startRecording = async () => {
+    if (!convId) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mime = getSupportedMime();
@@ -221,10 +271,15 @@ export default function ActiveChatView({
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(audioChunks.current, { type: mime || "audio/webm" });
         const duration = (Date.now() - recordStartTime.current) / 1000;
-        if (duration > 0.5) {
-          showToast("Sending voice...", "info", "\u{1F3A4}");
-          await sendVoiceMessage(convId, user.uid, blob, duration);
-          showToast("Voice message sent!", "success");
+        if (duration > 0.5 && convId) {
+          try {
+            showToast("Sending voice...", "info", "\u{1F3A4}");
+            await sendVoiceMessage(convId, user.uid, blob, duration);
+            showToast("Voice message sent!", "success");
+          } catch (err) {
+            console.error("Voice send failed:", err);
+            showToast(err instanceof Error ? err.message : "Failed to send voice", "error");
+          }
         }
       };
       mr.start();
@@ -250,19 +305,23 @@ export default function ActiveChatView({
   };
 
   const handleReaction = async (msgId: string, emoji: string) => {
+    if (!convId) return;
     await addReaction(convId, msgId, user.uid, emoji);
     setReactionMsgId(null);
   };
 
   const handleTyping = (val: string) => {
     setInput(val);
-    setTyping(convId, user.uid, true);
+    if (!convId) return;
+    setTyping(convId, user.uid, true).catch(() => {});
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
-    typingTimeout.current = setTimeout(() => setTyping(convId, user.uid, false), 2000);
+    typingTimeout.current = setTimeout(() => {
+      if (convId) setTyping(convId, user.uid, false).catch(() => {});
+    }, 2000);
   };
 
   const handleChatGift = async (gift: (typeof UNLOCK_GIFTS)[0]) => {
-    if (giftSending) return;
+    if (giftSending || !convId) return;
     setGiftSending(true);
     try {
       const ok = await sendGift(user.uid, user as UserProfile, otherId, gift.emoji, gift.cost);
@@ -282,8 +341,9 @@ export default function ActiveChatView({
         fromUid: user.uid,
         fromName: user.name,
       }).catch(() => {});
-    } catch {
-      showToast("Gift failed", "error");
+    } catch (err) {
+      console.error("Gift failed:", err);
+      showToast(err instanceof Error ? err.message : "Gift failed", "error");
     } finally {
       setGiftSending(false);
     }
@@ -349,6 +409,7 @@ export default function ActiveChatView({
   };
 
   const toggleMuteChat = () => {
+    if (!convId) return;
     const next = !isMuted;
     setIsMuted(next);
     try {
@@ -361,6 +422,11 @@ export default function ActiveChatView({
   };
 
   const handleDeleteChat = async () => {
+    if (!convId) {
+      setShowMenu(false);
+      onBack();
+      return;
+    }
     try {
       await clearChat(convId);
       showToast("Chat deleted", "info");
@@ -418,6 +484,31 @@ export default function ActiveChatView({
         : "rgba(255,255,255,0.65)";
   const formatMessageTime = (ts: number) =>
     new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  // Jab tak real convId resolve na ho, loading dikhao
+  if (!convId) {
+    return (
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 2000,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: `linear-gradient(rgba(255,255,255,0.12), rgba(255,255,255,0.22)), url("${bgUrl}") center/cover no-repeat fixed`,
+          backgroundColor: "#EAE6FF",
+          color: "#1B1638",
+          fontSize: 13,
+          fontWeight: 700,
+          maxWidth: 430,
+          margin: "0 auto",
+        }}
+      >
+        Opening chat...
+      </div>
+    );
+  }
 
   return (
     <div
