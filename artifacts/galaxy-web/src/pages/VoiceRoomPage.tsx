@@ -99,7 +99,7 @@ export default function VoiceRoomPage({
   const [selectedUserUid, setSelectedUserUid] = useState<string | null>(null);
   const [welcomeAnim, setWelcomeAnim] = useState<string | null>(null);
 
-  // Mini Profile (replaces UserProfileSheetInline)
+  // Mini Profile
   const [miniProfileUser, setMiniProfileUser] = useState<MiniProfileUser | null>(null);
 
   const [showProfileSheet, setShowProfileSheet] = useState(false);
@@ -127,7 +127,7 @@ export default function VoiceRoomPage({
   const [chatInputOpen, setChatInputOpen] = useState(false);
   const [emojiOpenGlobal, setEmojiOpenGlobal] = useState(false);
 
-  // 🆕 Mention auto-open trigger
+  // Mention auto-open trigger
   const [openInputCounter, setOpenInputCounter] = useState(0);
 
   const giftAnim = useGiftAnimations(user.uid);
@@ -465,7 +465,6 @@ export default function VoiceRoomPage({
       isFollowing: (user.followingList || []).includes(uid),
     });
 
-    // Enrich with full profile async
     getUser(uid)
       .then((full) => {
         if (!full) return;
@@ -764,9 +763,8 @@ export default function VoiceRoomPage({
     });
   }
 
-  // 🔧 FIX: chat open को anyPopupOpen से हटाया, miniProfileUser जोड़ा
+  // ✅ FIX: emojiOpenGlobal ko anyPopupOpen se HATA diya taaki bottom bar na gayab ho
   const anyPopupOpen =
-    emojiOpenGlobal ||
     showGiftPanel ||
     showProfileSheet ||
     miniProfileUser !== null ||
@@ -972,7 +970,7 @@ export default function VoiceRoomPage({
           onClapClick={() => handleReaction("👏")}
         />
 
-        {/* 🔧 Bottom bar now stays visible when chat is open */}
+        {/* Bottom bar — emoji open hone par bhi visible rahega, other sheets par hide */}
         {!bottomBarHidden && (
           <BottomBarInline
             room={room}
@@ -1185,11 +1183,12 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* 🆕 NEW MINI PROFILE (only profile – no room DP/seats) */}
+        {/* ✅ MiniProfileUI with currentUser -> Chat opens ActiveChatView, Back returns to MiniProfileUI + Room */}
         {miniProfileUser && (
           <MiniProfileUI
             visible={true}
             user={miniProfileUser}
+            currentUser={user}
             onClose={() => setMiniProfileUser(null)}
             onFollowChange={(following) => {
               if (!miniProfileUser) return;
@@ -1211,10 +1210,14 @@ export default function VoiceRoomPage({
             onProfile={() => {
               showToast(`Viewing ${miniProfileUser.name}'s profile...`);
             }}
-            onChat={() => {
-              const uid = miniProfileUser.id;
-              setMiniProfileUser(null);
-              if (uid && onMessage) onMessage(uid);
+            onChat={(clicked) => {
+              // Jab currentUser pass hai, MiniProfileUI internally ActiveChatView kholta hai
+              // aur Back par wapas MiniProfileUI dikhata hai. Fallback only if needed:
+              const target = clicked || miniProfileUser;
+              if (!user && target?.id && onMessage) {
+                setMiniProfileUser(null);
+                onMessage(target.id);
+              }
             }}
             onOpenVoice={() => {
               showToast(`Opening ${miniProfileUser.name}'s voice...`);
@@ -1581,7 +1584,7 @@ function ChatSectionInline({
   );
 }
 
-/* ─── Bottom Bar (🔧 FIX: toolbar stays visible when chat opens) ─── */
+/* ─── Bottom Bar (FIXED: Toolbar stays visible on Emoji click + proper z-index layering) ─── */
 function BottomBarInline({
   inputText, setInputText, isMuted, isSpeakerOff, isOnSeat,
   onSendChat, onSendEmoji, onOpenGiftPanel,
@@ -1629,7 +1632,7 @@ function BottomBarInline({
     if (inputOpen) setTimeout(() => inputRef.current?.focus(), 80);
   }, [inputOpen]);
 
-  // 🆕 Mention → auto-open chat input
+  // Mention → auto-open chat input
   useEffect(() => {
     if (openInputSignal && openInputSignal > 0) {
       setInputOpen(true);
@@ -1650,10 +1653,11 @@ function BottomBarInline({
 
   return (
     <>
+      {/* Emoji backdrop — toolbar (1060) ke neeche, emoji picker (1020) ke saath */}
       {showEmoji && (
         <div
           onClick={() => setShowEmoji(false)}
-          style={{ position: "fixed", inset: 0, zIndex: 999, background: "rgba(0,0,0,0.18)" }}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.18)" }}
         />
       )}
 
@@ -1725,14 +1729,28 @@ function BottomBarInline({
         </div>
       )}
 
-      {/* 🔧 Toolbar – only hides when emoji or keyboard open (not on chat) */}
-      {!showEmoji && keyboardHeight === 0 && (
+      {/* EmojiPicker wrapper — sits below toolbar so toolbar icons always visible */}
+      <div style={{ position: "relative", zIndex: 1020, pointerEvents: showEmoji ? "auto" : "none" }}>
+        <EmojiPicker
+          open={showEmoji && keyboardHeight === 0}
+          onPick={(e) => {
+            onFloatEmoji?.(e);
+            onSendEmoji(e);
+            setShowEmoji(false);
+          }}
+        />
+      </div>
+
+      {/* ✅ FIXED Toolbar: stays mounted & visible even when showEmoji is true */}
+      {keyboardHeight === 0 && (
         <div style={{
           position: "fixed",
           bottom: 0, left: 0, right: 0,
-          maxWidth: 480, margin: "0 auto", zIndex: 1000,
+          maxWidth: 480, margin: "0 auto",
+          zIndex: 1060,
           padding: "6px 12px 12px",
           background: "linear-gradient(to top, rgba(0,0,0,0.75), transparent)",
+          pointerEvents: "auto",
         }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
             <button onClick={onSpeakerToggle} style={toolStyle}>
@@ -1745,7 +1763,7 @@ function BottomBarInline({
             <EmojiButton
               active={showEmoji}
               onClick={() => {
-                setShowEmoji(true);
+                setShowEmoji((v) => !v);
                 setInputOpen(false);
               }}
             />
@@ -1789,20 +1807,11 @@ function BottomBarInline({
           </div>
         </div>
       )}
-
-      <EmojiPicker
-        open={showEmoji && keyboardHeight === 0}
-        onPick={(e) => {
-          onFloatEmoji?.(e);
-          onSendEmoji(e);
-          setShowEmoji(false);
-        }}
-      />
     </>
   );
 }
 
-/* ─── Room Profile Sheet (unchanged) ─── */
+/* ─── Room Profile Sheet ─── */
 function RoomProfileSheetInline({
   room, user, onClose, showToast,
 }: {
