@@ -1,7 +1,9 @@
 // src/components/MiniProfileUI.tsx
-// Mini Profile Bottom Sheet – tall sheet + badges + no crown/leaves/hearts
+// Mini Profile Bottom Sheet – Chat connected to ActiveChatView with Back → MiniProfileUI flow
 import React, { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
+import ActiveChatView from "./ActiveChatView";
+import type { UserProfile } from "../lib/userService";
 
 export interface MiniProfileBadge {
   label: string;
@@ -29,12 +31,14 @@ export interface MiniProfileUser {
 
 export interface MiniProfileUIProps {
   user: MiniProfileUser;
+  /** Logged-in user (Room se pass karo taaki Chat directly khule aur Back par MiniProfileUI wapas aaye) */
+  currentUser?: UserProfile;
   visible?: boolean;
   onClose?: () => void;
   onFollowChange?: (following: boolean, followersCount: number) => void;
   onSendGift?: () => void;
   onProfile?: () => void;
-  onChat?: () => void;
+  onChat?: (user?: MiniProfileUser) => void;
   onOpenVoice?: () => void;
   onMention?: () => void;
 }
@@ -107,6 +111,7 @@ function normalizeBadges(
 
 export default function MiniProfileUI({
   user,
+  currentUser,
   visible = true,
   onClose,
   onFollowChange,
@@ -119,12 +124,18 @@ export default function MiniProfileUI({
   const [following, setFollowing] = useState(user.isFollowing || false);
   const [followers, setFollowers] = useState(user.followersCount || 0);
   const [floats, setFloats] = useState<FloatingEmoji[]>([]);
+  const [chatTargetUser, setChatTargetUser] = useState<MiniProfileUser | null>(null);
   const giftBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setFollowing(user.isFollowing || false);
     setFollowers(user.followersCount || 0);
   }, [user.id, user.isFollowing, user.followersCount]);
+
+  // Agar user ya visible change ho toh internal chat reset karo
+  useEffect(() => {
+    if (!visible) setChatTargetUser(null);
+  }, [visible, user.id]);
 
   if (!visible || typeof document === "undefined") return null;
 
@@ -154,6 +165,63 @@ export default function MiniProfileUI({
       setFloats((prev) => prev.filter((f) => !newFloats.find((n) => n.id === f.id)));
     }, 1400);
   };
+
+  /* ─── Chat Button → ActiveChatView open (Back par wapas MiniProfileUI) ─── */
+  const handleChatClick = () => {
+    const targetUid = String(user.id || user.numericId || "").trim();
+
+    // Agar currentUser available hai toh directly isi Room ke upar chat kholo
+    if (currentUser && targetUid && targetUid !== currentUser.uid) {
+      setChatTargetUser(user);
+      return;
+    }
+
+    // Fallback: parent callback + global event + sessionStorage
+    onChat?.(user);
+    try {
+      if (targetUid) {
+        sessionStorage.setItem("pending_chat_uid", targetUid);
+        sessionStorage.setItem(
+          "pending_chat_profile",
+          JSON.stringify({
+            uid: targetUid,
+            name: user.name || "User",
+            avatar: user.avatar || "",
+          })
+        );
+      }
+    } catch {}
+
+    if (typeof window !== "undefined" && targetUid) {
+      window.dispatchEvent(
+        new CustomEvent("openUserChat", {
+          detail: {
+            uid: targetUid,
+            name: user.name || "User",
+            avatar: user.avatar || "",
+          },
+        })
+      );
+    }
+  };
+
+  /* ─── Agar Chat open hai toh full-screen ActiveChatView dikhao ─── */
+  if (chatTargetUser && currentUser) {
+    const chatOverlay = (
+      <div style={{ position: "fixed", inset: 0, zIndex: 10000 }}>
+        <ActiveChatView
+          user={currentUser}
+          target={{
+            uid: String(chatTargetUser.id || chatTargetUser.numericId || ""),
+            name: chatTargetUser.name,
+            avatar: chatTargetUser.avatar,
+          }}
+          onBack={() => setChatTargetUser(null)} // Back -> wapas MiniProfileUI
+        />
+      </div>
+    );
+    return createPortal(chatOverlay, document.body);
+  }
 
   /* ─── Same ID everywhere: numericId preferred, else id ─── */
   const rawId = String(user.numericId ?? user.id ?? "");
@@ -199,7 +267,7 @@ export default function MiniProfileUI({
           minHeight: "58dvh",
         }}
       >
-        {/* ═══ TOP BANNER (purple/pink, like reference) ═══ */}
+        {/* ═══ TOP BANNER ═══ */}
         <div
           style={{
             position: "absolute",
@@ -217,7 +285,6 @@ export default function MiniProfileUI({
             zIndex: 2,
           }}
         >
-          {/* Left glow */}
           <div
             style={{
               position: "absolute",
@@ -230,7 +297,6 @@ export default function MiniProfileUI({
                 "radial-gradient(circle, rgba(251,191,36,0.45), transparent 70%)",
             }}
           />
-          {/* Right glow */}
           <div
             style={{
               position: "absolute",
@@ -244,7 +310,6 @@ export default function MiniProfileUI({
             }}
           />
 
-          {/* First badge label on banner (SVIP / Medal) */}
           {badgeList.length > 0 && (
             <div
               style={{
@@ -268,7 +333,7 @@ export default function MiniProfileUI({
           )}
         </div>
 
-        {/* ═══ PROTRUDING AVATAR (no crown, no leaves) ═══ */}
+        {/* ═══ PROTRUDING AVATAR ═══ */}
         <div
           className="absolute top-0 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center"
           style={{ width: 112, height: 112 }}
@@ -340,7 +405,6 @@ export default function MiniProfileUI({
             </div>
           </div>
 
-          {/* TOP 1 ribbon */}
           {rankLabel ? (
             <div
               style={{
@@ -366,7 +430,7 @@ export default function MiniProfileUI({
           ) : null}
         </div>
 
-        {/* ═══ WHITE SHEET (TALL) ═══ */}
+        {/* ═══ WHITE SHEET ═══ */}
         <div
           className="mp-white-sheet"
           style={{
@@ -386,7 +450,6 @@ export default function MiniProfileUI({
             zIndex: 5,
           }}
         >
-          {/* Close button */}
           <button
             onClick={onClose}
             aria-label="Close"
@@ -411,7 +474,6 @@ export default function MiniProfileUI({
             ✕
           </button>
 
-          {/* Name (NO hearts) + gender/age pill */}
           <div
             style={{
               display: "flex",
@@ -454,7 +516,6 @@ export default function MiniProfileUI({
             </span>
           </div>
 
-          {/* Level + Role */}
           <div
             style={{
               display: "flex",
@@ -494,7 +555,6 @@ export default function MiniProfileUI({
             </span>
           </div>
 
-          {/* 🆕 BADGES / MEDALS ROW */}
           {badgeList.length > 0 && (
             <div
               style={{
@@ -532,7 +592,6 @@ export default function MiniProfileUI({
             </div>
           )}
 
-          {/* ID | Followers — SAME numeric ID */}
           <p
             style={{
               marginTop: 14,
@@ -564,7 +623,7 @@ export default function MiniProfileUI({
             <ActionBtn label="Profile" bg="rgba(16,185,129,0.14)" color="#059669" onClick={onProfile}>
               <ProfileIcon />
             </ActionBtn>
-            <ActionBtn label="Chat" bg="rgba(34,197,94,0.14)" color="#16a34a" onClick={onChat}>
+            <ActionBtn label="Chat" bg="rgba(34,197,94,0.14)" color="#16a34a" onClick={handleChatClick}>
               <ChatIcon />
             </ActionBtn>
             <ActionBtn label="Open Voice" bg="rgba(99,102,241,0.14)" color="#4f46e5" onClick={onOpenVoice}>
@@ -575,7 +634,6 @@ export default function MiniProfileUI({
             </ActionBtn>
           </div>
 
-          {/* Spacer so bottom buttons stay pinned */}
           <div style={{ flex: 1 }} />
 
           {/* Bottom Buttons */}
@@ -639,7 +697,6 @@ export default function MiniProfileUI({
             </button>
           </div>
 
-          {/* Bottom indicator */}
           <div
             style={{
               width: 110,
@@ -652,7 +709,6 @@ export default function MiniProfileUI({
         </div>
       </div>
 
-      {/* Floating emojis */}
       {floats.map((f) => (
         <span
           key={f.id}
