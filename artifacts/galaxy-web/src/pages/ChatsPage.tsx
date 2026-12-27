@@ -1,8 +1,8 @@
-// ChatsPage.tsx – Exact Chalotalk Style (Messages tab mein sirf chatlist)
+// ChatsPage.tsx – Updated (login-bg.jpg + Clean Active Chat Header/Bottom)
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 
 import MessageList from "../components/chat/MessageList";
-import { UserProfile, incrementStat, followUser, unfollowUser, subscribeUser, blockUser, canChatSync, isSuperAdmin, sendGift } from "../lib/userService";
+import { UserProfile, incrementStat, followUser, unfollowUser, subscribeUser, isSuperAdmin, sendGift } from "../lib/userService";
 import { Conversation, ChatMessage, subscribeConversations, subscribeMessages, sendMessage, sendImageMessage, sendVoiceMessage, addReaction, setTyping, subscribeTyping, markRead, clearChat, updateLastSeen } from "../lib/chatService";
 import { sendNotification, subscribeNotifications, Notification as AppNotification, markNotificationRead, markAllNotificationsRead } from "../lib/notificationService";
 import { useToast } from "../lib/toastContext";
@@ -11,14 +11,7 @@ import { sendSystemMessage, SYSTEM_USERS } from "../lib/systemChatService";
 interface Props { user: UserProfile; initialChatUid?: string | null; onChatActive?: (active: boolean) => void; onNewChat?: () => void; onExploreRooms?: () => void; }
 
 // ========== CONSTANTS ==========
-const EMOJI_GRID = [
-  "\u{1F600}","\u{1F602}","\u{1F60D}","\u{1F618}","\u{1F970}","\u{1F60E}","\u{1F913}","\u{1F60F}",
-  "\u{1F622}","\u{1F62D}","\u{1F621}","\u{1F631}","\u{1F92F}","\u{1F973}","\u{1F929}","\u{1F644}",
-  "\u2764\uFE0F","\u{1F525}","\u{1F44D}","\u{1F44F}","\u{1F64F}","\u{1F4AA}","\u{1F91D}","\u270C\uFE0F",
-  "\u{1F31F}","\u2728","\u{1F389}","\u{1F381}","\u{1F680}","\u{1F30C}","\u{1F48E}","\u{1F4AF}",
-];
 const REACTION_EMOJIS = ["\u2764\uFE0F", "\u{1F525}", "\u{1F602}", "\u{1F44D}", "\u{1F62E}", "\u{1F622}"];
-const QUICK_PHRASES = ["Hi!", "How are you?", "Follow me", "GG!", "Nice to meet you", "Thanks!", "See you later", "Let's talk!"];
 const UNLOCK_GIFTS = [
   { emoji: "\u{1F339}", name: "Rose", cost: 20 },
   { emoji: "\u{1F381}", name: "Gift Box", cost: 10 },
@@ -48,6 +41,8 @@ export async function sendLevelUpReward(userId: string, newLevel: number, diamon
 }
 
 export default function ChatsPage({ user, initialChatUid, onChatActive, onNewChat, onExploreRooms }: Props) {
+  const bgUrl = `${import.meta.env.BASE_URL}login-bg.jpg`;
+
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [conversationError, setConversationError] = useState<string | null>(null);
@@ -56,14 +51,11 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
   const [active, setActive] = useState<Conversation | null>(null);
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [typing, setTypingState] = useState<Record<string, boolean>>({});
   const [isRecording, setIsRecording] = useState(false);
   const [recordDuration, setRecordDuration] = useState(0);
   const [reactionMsgId, setReactionMsgId] = useState<string | null>(null);
-  const [showQuickPhrases, setShowQuickPhrases] = useState(false);
   const [giftSending, setGiftSending] = useState(false);
-  const [showChatGifts, setShowChatGifts] = useState(false);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [showNotifHub, setShowNotifHub] = useState(false);
   const [notifTab, setNotifTab] = useState(0);
@@ -139,6 +131,8 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
     return () => {
       unsub1(); unsub2();
       if (typingTimeout.current) clearTimeout(typingTimeout.current);
+      if (mediaRecorder.current && mediaRecorder.current.state === "recording") mediaRecorder.current.stop();
+      if (recordTimer.current) clearInterval(recordTimer.current);
     };
   }, [active?.id]);
 
@@ -157,7 +151,6 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
       const reply = replyingTo ? { id: replyingTo.id, text: replyingTo.text.slice(0, 60), senderName: replyingTo.senderName || "User" } : undefined;
       await sendMessage(active.id, user.uid, input.trim(), "text", reply);
       setInput("");
-      setShowEmojiPicker(false);
       setReplyingTo(null);
       setTyping(active.id, user.uid, false);
       incrementStat(user.uid, "messagesSent").catch(console.error);
@@ -178,15 +171,21 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
     } catch { showToast("Failed to send image", "error"); }
   };
 
+  const getSupportedMime = () => {
+    const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+    return types.find(t => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t)) || "";
+  };
+
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
+      const mime = getSupportedMime();
+      const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
       audioChunks.current = [];
       mr.ondataavailable = e => e.data.size && audioChunks.current.push(e.data);
       mr.onstop = async () => {
         stream.getTracks().forEach(t => t.stop());
-        const blob = new Blob(audioChunks.current, { type: "audio/webm" });
+        const blob = new Blob(audioChunks.current, { type: mime || "audio/webm" });
         const duration = (Date.now() - recordStartTime.current) / 1000;
         if (duration > 0.5 && active) {
           showToast("Sending voice...", "info", "\u{1F3A4}");
@@ -231,7 +230,6 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
       if (!ok) { showToast("Not enough coins!", "error"); setGiftSending(false); return; }
       unlockedConvs.current.add(active.id);
       setChatLocked(false);
-      setShowChatGifts(false);
       showToast(`${gift.emoji} ${gift.name} sent!`, "success");
       await sendMessage(active.id, user.uid, `sent ${gift.emoji} ${gift.name}`, "system");
       sendNotification(otherId, { type: "gift", title: "Gift Received!", body: `${user.name} sent you ${gift.emoji} ${gift.name}`, icon: gift.emoji, fromUid: user.uid, fromName: user.name }).catch(()=>{});
@@ -302,7 +300,7 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
       else { await followUser(user.uid, otherId); setIsFollowing(true); showToast("Following!", "success", "\u2764\uFE0F"); sendNotification(otherId, { type: "follower", title: "New Follower!", body: `${user.name} started following you`, icon: "\u{1F31F}", fromUid: user.uid, fromName: user.name }).catch(console.error); }
     } catch { showToast("Action failed", "error"); } finally { setFollowLoading(false); }
   };
-  const handleBlock = async () => { if (active) { const otherId = active.participants.find(p => p !== user.uid); if (otherId) await blockUser(user.uid, otherId); setActive(null); showToast("User blocked", "info"); } };
+
   const getStatusIcon = (s?: string) => s === "seen" ? "\u2714\u2714" : s === "delivered" ? "\u2714\u2714" : s === "sent" ? "\u2714" : "";
   const getStatusColor = (s?: string) => s === "seen" ? "#00bfff" : s === "delivered" ? "rgba(162,155,254,0.5)" : "rgba(162,155,254,0.35)";
   const formatLastSeen = (ts: number | null) => { if (!ts) return ""; const diff = Date.now() - ts; if (diff < 60000) return "just now"; if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`; if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`; return `${Math.floor(diff / 86400000)}d ago`; };
@@ -311,10 +309,10 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
   // ========== RENDER NOTIFICATION HUB ==========
   if (showNotifHub) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", background: `linear-gradient(rgba(10,8,22,0.82), rgba(10,8,22,0.9)), url(${bgUrl}) center/cover no-repeat fixed` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "52px 14px 12px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
           <button onClick={() => setShowNotifHub(false)} style={{ width: 36, height: 36, borderRadius: 12, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", cursor: "pointer", fontSize: 16, color: "#fff" }}>‹</button>
-          <h2 style={{ fontSize: 16, fontWeight: 900, flex: 1 }}>Notifications</h2>
+          <h2 style={{ fontSize: 16, fontWeight: 900, flex: 1, color: "#fff" }}>Notifications</h2>
           <button onClick={() => { markAllNotificationsRead(user.uid); showToast("All marked read", "info"); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 11, color: "#6C5CE7", fontWeight: 700, padding: "4px 8px" }}>Mark All Read</button>
         </div>
         <div style={{ display: "flex", gap: 0, borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "0 14px" }}>
@@ -329,9 +327,9 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
             const catNotifs = notifications.filter(n => cat.types.includes(n.type));
             if (!catNotifs.length) return <div style={{ textAlign: "center", padding: "40px 20px" }}><p style={{ fontSize: 32 }}>{cat.icon}</p><p style={{ fontSize: 13, color: "rgba(162,155,254,0.4)" }}>No {cat.label.toLowerCase()} yet</p></div>;
             return catNotifs.slice(0,30).map(n => (
-              <div key={n.id} onClick={() => markNotificationRead(user.uid, n.id)} style={{ display: "flex", gap: 10, padding: "10px 8px", borderRadius: 12, marginBottom: 4, cursor: "pointer", background: n.read ? "transparent" : "rgba(108,92,231,0.08)", border: n.read ? "1px solid transparent" : "1px solid rgba(108,92,231,0.15)" }}>
+              <div key={n.id} onClick={() => markNotificationRead(user.uid, n.id)} style={{ display: "flex", gap: 10, padding: "10px 8px", borderRadius: 12, marginBottom: 4, cursor: "pointer", background: n.read ? "rgba(15,15,26,0.65)" : "rgba(108,92,231,0.18)", border: n.read ? "1px solid rgba(255,255,255,0.06)" : "1px solid rgba(108,92,231,0.25)" }}>
                 <div style={{ width: 36, height: 36, borderRadius: 18, fontSize: 16, background: "rgba(108,92,231,0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>{n.icon}</div>
-                <div style={{ flex: 1, minWidth: 0 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ fontSize: 13, fontWeight: 700 }}>{n.title}</span>{!n.read && <div style={{ width: 7, height: 7, borderRadius: 4, background: "#ff6482" }} />}</div><p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", marginTop: 2 }}>{n.body}</p><span style={{ fontSize: 9, color: "rgba(162,155,254,0.3)" }}>{formatLastSeen(n.timestamp)}</span></div>
+                <div style={{ flex: 1, minWidth: 0 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>{n.title}</span>{!n.read && <div style={{ width: 7, height: 7, borderRadius: 4, background: "#ff6482" }} />}</div><p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)", marginTop: 2 }}>{n.body}</p><span style={{ fontSize: 9, color: "rgba(162,155,254,0.3)" }}>{formatLastSeen(n.timestamp)}</span></div>
               </div>
             ));
           })()}
@@ -346,12 +344,18 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
     const otherIsSuperAdmin = otherProfile ? isSuperAdmin(otherProfile) : false;
     const selfIsSuperAdmin = isSuperAdmin(user);
     const statusText = otherTyping ? "typing..." : otherOnline ? "● Online" : otherLastSeen ? `Last seen ${formatLastSeen(otherLastSeen)}` : "○ Offline";
-    const statusColor = otherTyping ? "#A29BFE" : otherOnline ? "#00e676" : "rgba(162,155,254,0.4)";
+    const statusColor = otherTyping ? "#A29BFE" : otherOnline ? "#00e676" : "rgba(162,155,254,0.5)";
     const isSystemConv = active.participantIsSystem?.[otherIdx] || false;
+
     return (
-      <div style={{ position: "fixed", inset: 0, zIndex: 1100, display: "flex", flexDirection: "column", background: "#0F0F1A", maxWidth: 430, margin: "0 auto" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 12px", borderBottom: "1px solid rgba(255,255,255,0.06)", background: "rgba(8,4,24,0.95)", backdropFilter: "blur(12px)", paddingTop: "env(safe-area-inset-top, 12px)" }}>
-          <button onClick={() => { setActive(null); setShowEmojiPicker(false); setShowQuickPhrases(false); setShowChatGifts(false); setReplyingTo(null); }} style={{ width: 36, height: 36, borderRadius: 12, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", cursor: "pointer", fontSize: 18, color: "#fff" }}>←</button>
+      <div style={{
+        position: "fixed", inset: 0, zIndex: 1100, display: "flex", flexDirection: "column",
+        background: `linear-gradient(rgba(10,8,22,0.76), rgba(10,8,22,0.88)), url(${bgUrl}) center/cover no-repeat`,
+        maxWidth: 430, margin: "0 auto"
+      }}>
+        {/* HEADER: Sirf Back, Avatar, Name/Status (Follow, Trash, Red Block hata diye) */}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 12px", borderBottom: "1px solid rgba(255,255,255,0.08)", background: "rgba(8,4,24,0.72)", backdropFilter: "blur(12px)", paddingTop: "env(safe-area-inset-top, 12px)" }}>
+          <button onClick={() => { setActive(null); setReplyingTo(null); }} style={{ width: 36, height: 36, borderRadius: 12, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", cursor: "pointer", fontSize: 18, color: "#fff" }}>←</button>
           <div style={{ position: "relative", flexShrink: 0 }}>
             <div style={{ width: 42, height: 42, borderRadius: 21, fontSize: 20, background: otherIsSuperAdmin ? "rgba(255,215,0,0.12)" : "rgba(108,92,231,0.15)", border: otherIsSuperAdmin ? "2px solid rgba(255,215,0,0.4)" : "2px solid rgba(108,92,231,0.3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
               {active.participantAvatars[otherIdx]?.startsWith?.("http") ? <img src={active.participantAvatars[otherIdx]} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : active.participantAvatars[otherIdx]}
@@ -360,14 +364,12 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
             <div style={{ position: "absolute", bottom: 2, right: 2, width: 10, height: 10, borderRadius: 5, background: otherOnline ? "#00e676" : "rgba(162,155,254,0.3)", border: "2px solid #0F0F1A" }} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ fontWeight: 800, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis" }}>{active.participantNames[otherIdx]}</p>
+            <p style={{ fontWeight: 800, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", color: "#fff" }}>{active.participantNames[otherIdx]}</p>
             <p style={{ fontSize: 10, color: statusColor }}>{statusText}</p>
           </div>
-          {!isSystemConv && <button onClick={handleFollow} disabled={followLoading} style={{ fontSize: 10, padding: "4px 10px", borderRadius: 12, background: isFollowing ? "rgba(255,255,255,0.08)" : "linear-gradient(135deg, #6C5CE7, #8B7CF6)", border: "none", color: "#fff", cursor: "pointer" }}>{followLoading ? "..." : isFollowing ? "Following" : "Follow"}</button>}
-          {!isSystemConv && <button onClick={async () => { if (active) { await clearChat(active.id); showToast("Chat cleared", "info"); } }} style={{ fontSize: 14, width: 34, height: 34, borderRadius: 10, background: "rgba(255,255,255,0.06)", border: "none", cursor: "pointer" }}>🗑️</button>}
-          {!isSystemConv && <button onClick={handleBlock} style={{ fontSize: 16, width: 34, height: 34, borderRadius: 10, background: "rgba(255,255,255,0.06)", border: "none", cursor: "pointer" }}>🚫</button>}
         </div>
 
+        {/* MESSAGES */}
         <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px 80px" }}>
           {msgs.map(msg => {
             const isSelf = msg.senderId === user.uid;
@@ -377,7 +379,7 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
               const reward = msg.reward;
               return (
                 <div key={msg.id} style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", marginBottom: 12 }}>
-                  <div style={{ maxWidth: reward ? 310 : "75%", padding: reward ? 10 : "8px 12px", borderRadius: "18px 18px 18px 4px", background: reward ? "linear-gradient(145deg, rgba(108,92,231,0.22), rgba(28,18,58,0.92))" : "rgba(255,255,255,0.07)", border: reward ? "1px solid rgba(162,155,254,0.35)" : "1px solid rgba(255,255,255,0.1)", boxShadow: reward ? "0 8px 24px rgba(33,18,70,0.35)" : "none" }}>
+                  <div style={{ maxWidth: reward ? 310 : "75%", padding: reward ? 10 : "8px 12px", borderRadius: "18px 18px 18px 4px", background: reward ? "linear-gradient(145deg, rgba(108,92,231,0.28), rgba(28,18,58,0.92))" : "rgba(28,24,48,0.82)", border: reward ? "1px solid rgba(162,155,254,0.35)" : "1px solid rgba(255,255,255,0.12)", boxShadow: reward ? "0 8px 24px rgba(33,18,70,0.35)" : "none", backdropFilter: "blur(6px)" }}>
                     {reward ? (
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -408,7 +410,7 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
               <div key={msg.id} onTouchStart={e => handleSwipeStart(e, msg.id)} onTouchMove={handleSwipeMove} onTouchEnd={handleSwipeEnd} style={{ display: "flex", flexDirection: "column", alignItems: isSelf ? "flex-end" : "flex-start", marginBottom: 12, transform: isBeingSwiped ? `translateX(${isSelf ? -swipeX : swipeX}px)` : undefined, transition: isBeingSwiped ? "none" : "transform 0.2s", position: "relative" }}>
                 {isBeingSwiped && swipeX > 20 && <div style={{ position: "absolute", [isSelf ? "right" : "left"]: isSelf ? "auto" : -30, top: "50%", transform: "translateY(-50%)", fontSize: 16, color: "#6C5CE7", opacity: Math.min(swipeX / 60, 1) }}>↩️</div>}
                 {msg.replyTo && <div style={{ fontSize: 10, color: "rgba(162,155,254,0.5)", padding: "4px 10px", marginBottom: 4, borderLeft: "2px solid #6C5CE7", background: "rgba(108,92,231,0.08)", borderRadius: "0 8px 8px 0", maxWidth: "70%" }}><span style={{ fontWeight: 700, fontSize: 9, color: "#6C5CE7" }}>{msg.replyTo.senderName}</span><p style={{ margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{msg.replyTo.text}</p></div>}
-                <div style={{ maxWidth: "75%", padding: msg.type === "image" ? 4 : "8px 12px", borderRadius: isSelf ? "18px 18px 4px 18px" : "18px 18px 18px 4px", background: isSelf ? "linear-gradient(135deg, #6C5CE7, #8B7CF6)" : "rgba(255,255,255,0.07)", border: !isSelf && !senderIsSuperAdmin ? "1px solid rgba(255,255,255,0.1)" : "none", boxShadow: isSelf ? "0 2px 5px rgba(0,0,0,0.2)" : "none" }}>
+                <div style={{ maxWidth: "75%", padding: msg.type === "image" ? 4 : "8px 12px", borderRadius: isSelf ? "18px 18px 4px 18px" : "18px 18px 18px 4px", background: isSelf ? "linear-gradient(135deg, #6C5CE7, #8B7CF6)" : "rgba(255,255,255,0.09)", border: !isSelf && !senderIsSuperAdmin ? "1px solid rgba(255,255,255,0.12)" : "none", boxShadow: isSelf ? "0 2px 5px rgba(0,0,0,0.2)" : "none", backdropFilter: !isSelf ? "blur(6px)" : "none" }}>
                   {msg.type === "image" && msg.imageUrl ? <img src={msg.imageUrl} style={{ width: "100%", maxWidth: 240, minWidth: 120, borderRadius: 12, objectFit: "cover", maxHeight: 280 }} /> : msg.type === "voice" && msg.voiceUrl ? <VoicePlayer url={msg.voiceUrl} duration={msg.voiceDuration || 0} isSelf={isSelf} /> : <span style={{ fontSize: 13, color: "#fff" }}>{msg.text}</span>}
                   <div style={{ display: "flex", alignItems: "center", gap: 4, justifyContent: "flex-end", marginTop: 4, fontSize: 9, color: isSelf ? "rgba(255,255,255,0.6)" : "rgba(162,155,254,0.5)" }}><span>{formatMessageTime(msg.timestamp)}</span>{isSelf && <span style={{ color: getStatusColor(msg.status) }}>{getStatusIcon(msg.status)}</span>}</div>
                 </div>
@@ -417,13 +419,14 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
               </div>
             );
           })}
-          {otherTyping && <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 10, paddingLeft: 4 }}><div style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px 18px 18px 4px", padding: "8px 14px", display: "flex", gap: 4 }}>{[0,1,2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: 3, background: "rgba(162,155,254,0.5)", animation: `typingDot 1s ease-in-out ${i*0.2}s infinite` }} />)}</div></div>}
+          {otherTyping && <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 10, paddingLeft: 4 }}><div style={{ background: "rgba(255,255,255,0.09)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px 18px 18px 4px", padding: "8px 14px", display: "flex", gap: 4 }}>{[0,1,2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: 3, background: "rgba(162,155,254,0.5)", animation: `typingDot 1s ease-in-out ${i*0.2}s infinite` }} />)}</div></div>}
           <div ref={msgEnd} />
         </div>
 
+        {/* CHAT LOCKED BAR (agar chahiye toh rakha hai; header se follow/trash/block hata diya) */}
         {chatLocked && !isSystemConv && (
-          <div style={{ padding: "12px 14px", textAlign: "center", background: "rgba(108,92,231,0.06)", borderTop: "1px solid rgba(108,92,231,0.12)" }}>
-            <p style={{ fontSize: 11, color: "rgba(162,155,254,0.5)" }}>🔒 Send a gift or follow to unlock chat</p>
+          <div style={{ padding: "12px 14px", textAlign: "center", background: "rgba(108,92,231,0.1)", borderTop: "1px solid rgba(108,92,231,0.15)", backdropFilter: "blur(8px)" }}>
+            <p style={{ fontSize: 11, color: "rgba(162,155,254,0.65)" }}>🔒 Send a gift or follow to unlock chat</p>
             <div style={{ display: "flex", gap: 6, justifyContent: "center", marginTop: 8 }}>
               {UNLOCK_GIFTS.slice(0,3).map(g => {
                 const canAfford = user.coins >= g.cost;
@@ -434,17 +437,13 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
           </div>
         )}
 
-        {showEmojiPicker && <div style={{ padding: "8px 14px", borderTop: "1px solid rgba(255,255,255,0.06)", background: "rgba(8,4,24,0.95)", display: "flex", flexWrap: "wrap", gap: 4 }}>{EMOJI_GRID.map(e => <button key={e} onClick={async () => { if (chatLocked && !isSystemConv) { showToast("Unlock chat first", "warning"); return; } await sendMessage(active.id, user.uid, e, "emoji"); setShowEmojiPicker(false); }} style={{ background: "none", border: "none", fontSize: 24, padding: 4, cursor: "pointer" }}>{e}</button>)}</div>}
-        {showChatGifts && !isSystemConv && <div style={{ padding: "10px 14px", borderTop: "1px solid rgba(255,255,255,0.06)", background: "rgba(8,4,24,0.95)" }}><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}><span style={{ fontSize: 12, fontWeight: 800, color: "#A29BFE" }}>{chatLocked ? "Send Gift to Unlock" : "Send Gift"}</span><span style={{ fontSize: 10, color: "rgba(162,155,254,0.4)" }}>💎 {user.coins.toLocaleString()}</span></div><div style={{ display: "flex", gap: 8, justifyContent: "center" }}>{CHAT_GIFTS.map(g => <button key={g.name} disabled={user.coins < g.cost || giftSending} onClick={() => handleChatGift(g)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: "8px 14px", borderRadius: 14, background: user.coins >= g.cost ? "rgba(108,92,231,0.15)" : "rgba(255,255,255,0.04)", border: user.coins >= g.cost ? "1px solid rgba(108,92,231,0.3)" : "1px solid rgba(255,255,255,0.06)", cursor: user.coins >= g.cost ? "pointer" : "not-allowed", opacity: user.coins >= g.cost ? 1 : 0.4 }}><span style={{ fontSize: 22 }}>{g.emoji}</span><span style={{ fontSize: 9, fontWeight: 700, color: "#A29BFE" }}>{g.name}</span><span style={{ fontSize: 8, color: "rgba(162,155,254,0.4)" }}>{g.cost} coins</span></button>)}</div></div>}
-        {showQuickPhrases && !isSystemConv && <div style={{ padding: "8px 12px", borderTop: "1px solid rgba(255,255,255,0.06)", background: "rgba(8,4,24,0.95)", display: "flex", flexWrap: "wrap", gap: 6 }}>{QUICK_PHRASES.map(p => <button key={p} onClick={async () => { if (chatLocked) { showToast("Unlock chat first", "warning"); return; } await sendMessage(active.id, user.uid, p); setShowQuickPhrases(false); incrementStat(user.uid, "messagesSent").catch(()=>{}); const oid = active.participants.find(p=>p!==user.uid); if(oid && !(oid in SYSTEM_USERS)) sendNotification(oid, { type: "message", title: "New Message", body: `${user.name}: ${p}`, icon: "💬", fromUid: user.uid, fromName: user.name }).catch(()=>{}); }} style={{ background: "rgba(108,92,231,0.15)", border: "1px solid rgba(108,92,231,0.3)", borderRadius: 16, padding: "6px 12px", fontSize: 12, color: "#A29BFE", cursor: "pointer", whiteSpace: "nowrap" }}>{p}</button>)}</div>}
-        {replyingTo && <div style={{ padding: "8px 14px", borderTop: "1px solid rgba(108,92,231,0.15)", background: "rgba(108,92,231,0.06)", display: "flex", alignItems: "center", gap: 8 }}><div style={{ flex: 1, borderLeft: "3px solid #6C5CE7", paddingLeft: 10, overflow: "hidden" }}><span style={{ fontSize: 10, fontWeight: 700, color: "#6C5CE7" }}>{replyingTo.senderName || "User"}</span><p style={{ fontSize: 12, color: "rgba(162,155,254,0.5)", margin: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{replyingTo.type === "voice" ? "🎤 Voice message" : replyingTo.type === "image" ? "📷 Photo" : replyingTo.text}</p></div><button onClick={() => setReplyingTo(null)} style={{ background: "none", border: "none", fontSize: 16, cursor: "pointer", color: "rgba(162,155,254,0.5)" }}>✕</button></div>}
+        {replyingTo && <div style={{ padding: "8px 14px", borderTop: "1px solid rgba(108,92,231,0.15)", background: "rgba(8,4,24,0.72)", backdropFilter: "blur(8px)", display: "flex", alignItems: "center", gap: 8 }}><div style={{ flex: 1, borderLeft: "3px solid #6C5CE7", paddingLeft: 10, overflow: "hidden" }}><span style={{ fontSize: 10, fontWeight: 700, color: "#6C5CE7" }}>{replyingTo.senderName || "User"}</span><p style={{ fontSize: 12, color: "rgba(162,155,254,0.5)", margin: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{replyingTo.type === "voice" ? "🎤 Voice message" : replyingTo.type === "image" ? "📷 Photo" : replyingTo.text}</p></div><button onClick={() => setReplyingTo(null)} style={{ background: "none", border: "none", fontSize: 16, cursor: "pointer", color: "rgba(162,155,254,0.5)" }}>✕</button></div>}
 
-        <div style={{ display: "flex", gap: 6, padding: "10px 12px", alignItems: "center", borderTop: "1px solid rgba(255,255,255,0.06)", background: "rgba(8,4,24,0.95)", backdropFilter: "blur(14px)", flexShrink: 0, paddingBottom: "max(env(safe-area-inset-bottom, 10px), 10px)" }}>
-          {!isSystemConv && <button onClick={() => fileRef.current?.click()} style={{ width: 36, height: 36, borderRadius: 18, background: "rgba(108,92,231,0.15)", border: "1px solid rgba(108,92,231,0.25)", cursor: "pointer", fontSize: 18, color: "#A29BFE" }}>+</button>}
+        {/* BOTTOM BAR: Emoji, Electric(⚡), Gift(🎁) hata diye */}
+        <div style={{ display: "flex", gap: 8, padding: "10px 12px", alignItems: "center", borderTop: "1px solid rgba(255,255,255,0.08)", background: "rgba(8,4,24,0.78)", backdropFilter: "blur(14px)", flexShrink: 0, paddingBottom: "max(env(safe-area-inset-bottom, 10px), 10px)" }}>
+          {!isSystemConv && <button onClick={() => fileRef.current?.click()} style={{ width: 36, height: 36, borderRadius: 18, background: "rgba(108,92,231,0.15)", border: "1px solid rgba(108,92,231,0.25)", cursor: "pointer", fontSize: 18, color: "#A29BFE", flexShrink: 0 }}>+</button>}
           <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleImageSend} />
-          {!isSystemConv && <button onClick={() => { setShowEmojiPicker(!showEmojiPicker); setShowQuickPhrases(false); setShowChatGifts(false); }} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer" }}>😊</button>}
-          {!isSystemConv && <button onClick={() => { setShowQuickPhrases(!showQuickPhrases); setShowEmojiPicker(false); setShowChatGifts(false); }} style={{ background: "none", border: "none", fontSize: 14, cursor: "pointer", color: showQuickPhrases ? "#6C5CE7" : "#A29BFE", fontWeight: 800 }}>⚡</button>}
-          {!isSystemConv && <button onClick={() => { setShowChatGifts(!showChatGifts); setShowEmojiPicker(false); setShowQuickPhrases(false); }} style={{ background: "none", border: "none", fontSize: 18, cursor: "pointer", color: showChatGifts ? "#ff6482" : "#A29BFE" }}>🎁</button>}
+
           {isRecording ? (
             <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", background: "rgba(255,100,130,0.1)", borderRadius: 22, border: "1px solid rgba(255,100,130,0.3)" }}>
               <div style={{ width: 8, height: 8, borderRadius: 4, background: "#ff6482", animation: "pulse-glow 1s infinite" }} />
@@ -453,8 +452,12 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
             </div>
           ) : (
             <>
-              <input className="input-field" style={{ flex: 1, borderRadius: 22, padding: "10px 14px", fontSize: 13, background: isSystemConv ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#fff", outline: "none" }} placeholder={isSystemConv ? "Can't send messages to system account" : "Type a message..."} value={input} onChange={e => handleTyping(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !isSystemConv && !chatLocked) handleSend(); }} disabled={isSystemConv} />
-              {input.trim() && !isSystemConv ? <button onClick={() => { if (!chatLocked) handleSend(); else showToast("Unlock chat first", "warning"); }} style={{ width: 40, height: 40, borderRadius: "50%", background: "linear-gradient(135deg, #6C5CE7, #A29BFE)", border: "none", color: "#fff", fontSize: 16, cursor: "pointer", boxShadow: "0 2px 10px rgba(108,92,231,0.4)" }}>➤</button> : !isSystemConv && <button onClick={() => { if (!chatLocked) startRecording(); else showToast("Unlock chat first", "warning"); }} style={{ width: 40, height: 40, borderRadius: "50%", background: "rgba(108,92,231,0.15)", border: "none", fontSize: 18, cursor: "pointer", color: "#A29BFE" }}>🎤</button>}
+              <input className="input-field" style={{ flex: 1, borderRadius: 22, padding: "10px 14px", fontSize: 13, background: isSystemConv ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", outline: "none" }} placeholder={isSystemConv ? "Can't send messages to system account" : "Type a message..."} value={input} onChange={e => handleTyping(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !isSystemConv && !chatLocked) handleSend(); }} disabled={isSystemConv} />
+              {input.trim() && !isSystemConv ? (
+                <button onClick={() => { if (!chatLocked) handleSend(); else showToast("Unlock chat first", "warning"); }} style={{ width: 40, height: 40, borderRadius: "50%", background: "linear-gradient(135deg, #6C5CE7, #A29BFE)", border: "none", color: "#fff", fontSize: 16, cursor: "pointer", boxShadow: "0 2px 10px rgba(108,92,231,0.4)", flexShrink: 0 }}>➤</button>
+              ) : !isSystemConv && (
+                <button onClick={() => { if (!chatLocked) startRecording(); else showToast("Unlock chat first", "warning"); }} style={{ width: 40, height: 40, borderRadius: "50%", background: "rgba(108,92,231,0.15)", border: "none", fontSize: 18, cursor: "pointer", color: "#A29BFE", flexShrink: 0 }}>🎤</button>
+              )}
             </>
           )}
         </div>
@@ -462,13 +465,25 @@ export default function ChatsPage({ user, initialChatUid, onChatActive, onNewCha
     );
   }
 
-  // ========== MESSAGES LIST VIEW ==========
+  // ========== MESSAGES LIST VIEW (with login-bg.jpg) ==========
   const sortedConvs = convs
     .filter(conversation => conversation.participants?.includes(user.uid) && conversation.participants.length > 1)
     .sort((a, b) => (b.lastTime || 0) - (a.lastTime || 0));
 
   return (
-    <div className="page-scroll messages-page">
+    <div
+      className="page-scroll messages-page"
+      style={{
+        background: `linear-gradient(rgba(255,255,255,0.78), rgba(246,243,255,0.86)), url(${bgUrl}) center/cover no-repeat fixed`,
+        minHeight: "100vh",
+      }}
+    >
+      <style>{`
+        .messages-page .chat-list-page-content,
+        .messages-page .chat-list-page-content > * {
+          background: transparent !important;
+        }
+      `}</style>
       <div className="chat-list-page-content">
         <MessageList
           user={user}
@@ -508,11 +523,17 @@ function VoicePlayer({ url, duration, isSelf }: { url: string; duration: number;
     playing ? audioRef.current.pause() : audioRef.current.play();
     setPlaying(!playing);
   };
+  useEffect(() => () => { audioRef.current?.pause(); }, []);
   const activeIdx = Math.floor((progress / 100) * bars.current.length);
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", minWidth: 140 }}>
       <button onClick={toggle} style={{ width: 28, height: 28, borderRadius: 14, border: "none", cursor: "pointer", background: isSelf ? "rgba(255,255,255,0.2)" : "rgba(108,92,231,0.3)", color: "#fff", fontSize: 12 }}>{playing ? "⏸" : "▶"}</button>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}><div style={{ display: "flex", alignItems: "center", gap: 2, height: 20 }}>{bars.current.map((h,i) => <div key={i} style={{ flex: 1, height: `${h*100}%`, borderRadius: 1, background: i <= activeIdx ? (isSelf ? "rgba(255,255,255,0.7)" : "#6C5CE7") : (isSelf ? "rgba(255,255,255,0.2)" : "rgba(108,92,231,0.25)") }} />)}</div><span style={{ fontSize: 9, color: isSelf ? "rgba(255,255,255,0.5)" : "rgba(162,155,254,0.4)" }}>{formatDuration(Math.round(duration))}</span></div>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 20 }}>
+          {bars.current.map((h,i) => <div key={i} style={{ flex: 1, height: `${h*100}%`, borderRadius: 1, background: i <= activeIdx ? (isSelf ? "rgba(255,255,255,0.7)" : "#6C5CE7") : (isSelf ? "rgba(255,255,255,0.2)" : "rgba(108,92,231,0.25)") }} />)}
+        </div>
+        <span style={{ fontSize: 9, color: isSelf ? "rgba(255,255,255,0.5)" : "rgba(162,155,254,0.4)" }}>{formatDuration(Math.round(duration))}</span>
+      </div>
     </div>
   );
 }
