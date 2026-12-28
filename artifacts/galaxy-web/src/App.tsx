@@ -78,7 +78,6 @@ function AppInner() {
   const [activeRoom, setActiveRoom] = useState<Room | null>(null);
   const [showEdit, setShowEdit] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
-  const [pageKey, setPageKey] = useState(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [passwordPrompt, setPasswordPrompt] = useState<{ room: Room; pwd: string } | null>(null);
   const [chatActive, setChatActive] = useState(false);
@@ -98,18 +97,28 @@ function AppInner() {
   const isInitialized = useRef(false);
   const pageHistoryRef = useRef<NavPage[]>(["home"]);
 
-  // ✅ Fixed connection state: true initially, grace period before offline banner
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [isPipMode, setIsPipMode] = useState(false);
   const { showToast } = useToast();
 
+  // Fix top status bar theme color
+  useEffect(() => {
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute("content", "#EAE6FF");
+  }, []);
+
   useEffect(() => {
     getRedirectResult(auth).catch(console.error);
   }, []);
 
-  // ✅ FIXED CONNECTION LOGIC (grace period + navigator.onLine)
+  // Connection logic with grace period
   useEffect(() => {
     let mounted = true;
     let unsub: (() => void) | null = null;
@@ -149,11 +158,9 @@ function AppInner() {
             typeof navigator === "undefined" ? true : navigator.onLine !== false;
 
           if (!navOnline) {
-            // Browser hi offline hai -> turant banner dikhao
             clearGrace();
             setIsOnline(false);
           } else {
-            // Slow network / momentary socket blip -> 6 sec wait karo
             if (!graceTimer) {
               graceTimer = setTimeout(() => {
                 if (mounted) setIsOnline(false);
@@ -177,7 +184,7 @@ function AppInner() {
     };
   }, []);
 
-  // Browser back
+  // Browser back handler (no forced remount)
   useEffect(() => {
     window.history.pushState({ page: "home" }, "");
     const handlePop = () => {
@@ -188,7 +195,6 @@ function AppInner() {
         setPage(prev);
         setSubPage(null);
         setViewedProfile(null);
-        setPageKey(k => k + 1);
       }
       window.history.pushState({ page: hist[hist.length - 1] ?? "home" }, "");
     };
@@ -198,22 +204,16 @@ function AppInner() {
 
   // ==================== MAIN AUTH FLOW ====================
   useEffect(() => {
-    console.log("[AUTH] useEffect mounted, setting up onAuthStateChanged");
-
     const unsub = onAuthStateChanged(auth, u => {
-      console.log("[AUTH] state changed. User:", u ? u.uid : "null");
-
       if (u) {
         setFbUser(u);
         setLoadingStage("Loading your profile...");
 
         const helpTimer = setTimeout(() => {
-          console.warn("[AUTH] 12s passed — initUser likely hanging. Showing help.");
           setShowStuckHelp(true);
         }, 12000);
 
         if (isInitialized.current) {
-          console.log("[AUTH] Already initialized — skip initUser");
           setAuthLoading(false);
           clearTimeout(helpTimer);
           return;
@@ -222,7 +222,6 @@ function AppInner() {
 
         userSubCleanup.current?.();
         userSubCleanup.current = subscribeUser(u.uid, up => {
-          console.log("[AUTH] subscribeUser fired:", !!up);
           if (up) {
             setProfile(up);
             setAuthLoading(false);
@@ -238,14 +237,12 @@ function AppInner() {
         maintSubCleanup.current = subscribeMaintenanceMode(setMaintenance);
 
         const safetyTimeout = setTimeout(() => {
-          console.warn("[AUTH] initUser TIMEOUT — using fallback profile");
           setProfile(prev => prev || makeFallbackProfile(u));
           setAuthLoading(false);
           setLoadingStage("Connected (offline)");
           showToast("Connection slow — using offline profile", "info");
         }, 8000);
 
-        console.log("[AUTH] Calling initUser for", u.uid);
         initUser(
           u.uid,
           u.displayName || "Space Traveler",
@@ -253,7 +250,6 @@ function AppInner() {
           u.photoURL || "\u{1F30C}"
         )
           .then(p => {
-            console.log("[AUTH] ✅ initUser resolved:", p?.name);
             clearTimeout(safetyTimeout);
             clearTimeout(helpTimer);
             setProfile(p);
@@ -296,8 +292,7 @@ function AppInner() {
               })
               .catch(() => {});
           })
-          .catch(err => {
-            console.error("[AUTH] ❌ initUser rejected:", err);
+          .catch(() => {
             clearTimeout(safetyTimeout);
             clearTimeout(helpTimer);
             setProfile(prev => prev || makeFallbackProfile(u));
@@ -306,7 +301,6 @@ function AppInner() {
             showToast("Connection error — using offline profile", "info");
           });
       } else {
-        console.log("[AUTH] User is null — showing login page");
         isInitialized.current = false;
         setFbUser(null);
         setProfile(null);
@@ -361,7 +355,9 @@ function AppInner() {
     }
   };
 
+  // ✅ FIXED: Same tab click par kuch nahi hoga + no pageKey remount
   const changePage = (p: NavPage) => {
+    if (p === page && !subPage && !viewedProfile) return;
     if (p !== "chats") {
       setChatTargetUid(null);
       setChatActive(false);
@@ -369,7 +365,6 @@ function AppInner() {
     setSubPage(null);
     setViewedProfile(null);
     setPage(p);
-    setPageKey(k => k + 1);
     pageHistoryRef.current.push(p);
     window.history.pushState({ page: p }, "");
   };
@@ -391,16 +386,15 @@ function AppInner() {
     }
   };
 
+  const bgStyle: React.CSSProperties = {
+    background: `linear-gradient(rgba(255,255,255,0.35), rgba(246,243,255,0.45)), url('/login-bg.jpg') center/cover no-repeat fixed`,
+    backgroundColor: "#EAE6FF",
+  };
+
   // ==================== LOADING SCREEN ====================
   if (authLoading) {
     return (
-      <div
-        className="app-wrapper"
-        style={{
-          background: "url('/login-bg.jpg') center/cover no-repeat, #F2EAFF",
-          backgroundColor: "#F2EAFF",
-        }}
-      >
+      <div className="app-wrapper" style={bgStyle}>
         <div
           style={{
             display: "flex",
@@ -416,7 +410,7 @@ function AppInner() {
         >
           <img
             src="/nimo-logo.png"
-            alt="Nimo Chat"
+            alt="Galaxy Voice chat"
             style={{
               width: 92,
               height: 92,
@@ -436,7 +430,7 @@ function AppInner() {
               animation: "spin 0.8s linear infinite",
             }}
           />
-          <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>Loading Nimo Chat...</p>
+          <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>Loading Galaxy Voice chat...</p>
           <p style={{ fontSize: 11, fontWeight: 600, color: "#7c3aed", opacity: 0.8, margin: 0 }}>
             {loadingStage}
           </p>
@@ -525,13 +519,7 @@ function AppInner() {
   // ==================== AUTH PAGE ====================
   if (!fbUser || !profile) {
     return (
-      <div
-        className="app-wrapper"
-        style={{
-          background: "url('/login-bg.jpg') center/cover no-repeat, #F2EAFF",
-          backgroundColor: "#F2EAFF",
-        }}
-      >
+      <div className="app-wrapper" style={bgStyle}>
         <div className="app-container">
           <AuthPage onDone={() => {}} />
         </div>
@@ -543,8 +531,7 @@ function AppInner() {
   if (isUserBanned(profile)) {
     const banRemaining = getBanTimeRemaining(profile);
     return (
-      <div className="app-wrapper">
-        <div className="stars" />
+      <div className="app-wrapper" style={bgStyle}>
         <div
           className="app-container"
           style={{
@@ -571,7 +558,7 @@ function AppInner() {
             <h2 style={{ fontSize: 22, fontWeight: 900, color: "#ff4444", marginBottom: 8 }}>
               Account Suspended
             </h2>
-            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", lineHeight: 1.6, marginBottom: 20 }}>
+            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.7)", lineHeight: 1.6, marginBottom: 20 }}>
               Your account has been suspended due to a violation of our community guidelines.
             </p>
             {banRemaining && (
@@ -584,7 +571,7 @@ function AppInner() {
                   marginBottom: 20,
                 }}
               >
-                <p style={{ fontSize: 11, color: "rgba(255,150,150,0.7)", marginBottom: 4 }}>Ban Duration</p>
+                <p style={{ fontSize: 11, color: "rgba(255,150,150,0.8)", marginBottom: 4 }}>Ban Duration</p>
                 <p style={{ fontSize: 15, fontWeight: 700, color: "#ff6666" }}>{banRemaining}</p>
               </div>
             )}
@@ -614,18 +601,17 @@ function AppInner() {
   // ==================== MAINTENANCE ====================
   if (maintenance?.enabled && !checkSuperAdmin(profile)) {
     return (
-      <div className="app-wrapper">
-        <div className="stars" />
+      <div className="app-wrapper" style={bgStyle}>
         <div
           className="app-container"
           style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}
         >
           <div style={{ textAlign: "center", padding: 32 }}>
             <div style={{ fontSize: 56, marginBottom: 16 }}>🛠️</div>
-            <h2 style={{ fontSize: 22, fontWeight: 900, color: "#bf00ff", marginBottom: 8 }}>
+            <h2 style={{ fontSize: 22, fontWeight: 900, color: "#6C5CE7", marginBottom: 8 }}>
               Under Maintenance
             </h2>
-            <p style={{ fontSize: 14, color: "rgba(255,255,255,0.6)", lineHeight: 1.6 }}>
+            <p style={{ fontSize: 14, color: "#4c1d95", lineHeight: 1.6 }}>
               {maintenance.message}
             </p>
           </div>
@@ -637,8 +623,7 @@ function AppInner() {
   // ==================== USER SETUP ====================
   if (profile.profileCompleted === false) {
     return (
-      <div className="app-wrapper">
-        <div className="stars" />
+      <div className="app-wrapper" style={bgStyle}>
         <UserSetupPage
           user={fbUser}
           onComplete={() => setProfile(prev => (prev ? { ...prev, profileCompleted: true } : prev))}
@@ -650,8 +635,7 @@ function AppInner() {
   // ==================== EDIT PROFILE ====================
   if (showEdit) {
     return (
-      <div className="app-wrapper">
-        <div className="stars" />
+      <div className="app-wrapper" style={bgStyle}>
         <div className="app-container">
           <EditProfilePage user={profile} onUpdate={setProfile} onBack={() => setShowEdit(false)} />
         </div>
@@ -669,7 +653,6 @@ function AppInner() {
   if (activeRoom && !isPipMode) {
     return (
       <div className="app-wrapper">
-        <div className="stars" />
         <ErrorBoundary
           fallback={
             <div
@@ -748,10 +731,17 @@ function AppInner() {
   const browserOffline =
     typeof navigator !== "undefined" ? navigator.onLine === false : false;
 
+  const isMainTab = ["home", "explore", "rooms", "chats", "mine"].includes(page);
+
   return (
-    <div className="app-wrapper">
-      <div className="stars" />
-      <div className="app-container" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+    <div className="app-wrapper" style={bgStyle}>
+      <div
+        className="app-container"
+        style={{
+          paddingTop: "env(safe-area-inset-top, 0px)",
+          background: "transparent",
+        }}
+      >
         {!isOnline && (
           <div
             style={{
@@ -760,7 +750,7 @@ function AppInner() {
               left: 0,
               right: 0,
               zIndex: 9999,
-              background: "linear-gradient(90deg, #1a0030, #2d0050)",
+              background: "linear-gradient(90deg, #4c1d95, #6d28d9)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -770,10 +760,11 @@ function AppInner() {
               maxWidth: 400,
               margin: "0 auto",
               pointerEvents: "none",
+              borderRadius: "0 0 14px 14px",
             }}
           >
             <span style={{ fontSize: 14 }}>{browserOffline ? "📡" : "🔄"}</span>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "#ff9999" }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "#fff" }}>
               {browserOffline
                 ? "No internet connection — reconnecting…"
                 : "Reconnecting to server…"}
@@ -796,7 +787,7 @@ function AppInner() {
               alignItems: "center",
               gap: 8,
               padding: "10px 12px",
-              background: "linear-gradient(180deg, rgba(244,238,255,0.95) 60%, transparent)",
+              background: "linear-gradient(180deg, rgba(244,238,255,0.92) 60%, transparent)",
             }}
           >
             <button
@@ -829,7 +820,8 @@ function AppInner() {
                     fontSize: 9,
                     fontWeight: 800,
                     padding: "0 4px",
-                    border: "2px solid #0F0F1A",
+                    border: "2px solid #fff",
+                    color: "#fff",
                   }}
                 >
                   {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
@@ -854,12 +846,9 @@ function AppInner() {
           </div>
         )}
 
-        <div
-          key={pageKey}
-          className="page-enter"
-          style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}
-        >
-          {page === "home" && (
+        {/* ✅ Persistent mounted main tabs (no refresh on switch/click) */}
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          <div style={{ flex: 1, display: page === "home" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
             <HomePage
               user={profile}
               onJoinRoom={joinRoom}
@@ -873,8 +862,9 @@ function AppInner() {
               onCloseSubPage={() => setSubPage(null)}
               onTaskAction={handleTaskAction}
             />
-          )}
-          {page === "explore" && (
+          </div>
+
+          <div style={{ flex: 1, display: page === "explore" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
             <ExplorePage
               user={profile}
               onMessage={uid => {
@@ -883,9 +873,13 @@ function AppInner() {
               }}
               onNavigate={p => changePage(p as NavPage)}
             />
-          )}
-          {page === "rooms" && <RoomsPage user={profile} onJoinRoom={joinRoom} />}
-          {page === "chats" && (
+          </div>
+
+          <div style={{ flex: 1, display: page === "rooms" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
+            <RoomsPage user={profile} onJoinRoom={joinRoom} />
+          </div>
+
+          <div style={{ flex: 1, display: page === "chats" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
             <ChatsPage
               user={profile}
               initialChatUid={chatTargetUid}
@@ -893,7 +887,30 @@ function AppInner() {
               onNewChat={() => changePage("search")}
               onExploreRooms={() => changePage("rooms")}
             />
-          )}
+          </div>
+
+          <div style={{ flex: 1, display: page === "mine" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
+            <ProfilePage
+              user={profile}
+              onUpdate={setProfile}
+              onLogout={() => {
+                setFbUser(null);
+                setProfile(null);
+              }}
+              onEditProfile={() => setShowEdit(true)}
+              onMessage={uid => {
+                setChatTargetUid(uid);
+                changePage("chats");
+              }}
+              onRecharge={() => changePage("recharge")}
+              onAdminRecharge={() => changePage("admin-recharge")}
+              onOpenSubPage={(sub: string) => setSubPage(sub)}
+              onCloseSubPage={() => setSubPage(null)}
+              onTaskAction={handleTaskAction}
+            />
+          </div>
+
+          {/* Sub / extra pages */}
           {page === "moment" && <div>Moments Page (Coming Soon)</div>}
           {page === "notifications" && (
             <NotificationPage
@@ -916,26 +933,6 @@ function AppInner() {
               onBack={() => changePage("home")}
             />
           )}
-          {page === "mine" && (
-            <ProfilePage
-              user={profile}
-              onUpdate={setProfile}
-              onLogout={() => {
-                setFbUser(null);
-                setProfile(null);
-              }}
-              onEditProfile={() => setShowEdit(true)}
-              onMessage={uid => {
-                setChatTargetUid(uid);
-                changePage("chats");
-              }}
-              onRecharge={() => changePage("recharge")}
-              onAdminRecharge={() => changePage("admin-recharge")}
-              onOpenSubPage={(sub: string) => setSubPage(sub)}
-              onCloseSubPage={() => setSubPage(null)}
-              onTaskAction={handleTaskAction}
-            />
-          )}
           {page === "recharge" && (
             <RechargePage
               user={profile}
@@ -956,127 +953,112 @@ function AppInner() {
           )}
         </div>
 
-        {!chatActive &&
-          ["home", "explore", "rooms", "chats", "mine"].includes(page) &&
-          !subPage && (
-            <nav
-              className="bottom-nav"
-              style={{
-                position: "fixed",
-                bottom: 10,
-                left: 14,
-                right: 14,
-                maxWidth: 400,
-                margin: "0 auto",
-                height: 74,
-                padding: "0 10px",
-                borderRadius: 40,
-                background: "transparent",
-                backgroundImage: "url('/Bottembar.jpg')",
-                backgroundSize: "100% 100%",
-                backgroundRepeat: "no-repeat",
-                backgroundPosition: "center",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-around",
-                zIndex: 900,
-                boxShadow: "0 8px 24px rgba(100, 50, 200, 0.28)",
-                overflow: "visible",
-              }}
-            >
-              {NAV.map(item => {
-                const active = page === item.id;
-                const isCenter = item.id === "rooms";
+        {/* ✅ Clean white glass bottom nav, no pink Bottembar.jpg, no duplicate labels */}
+        {!chatActive && isMainTab && !subPage && (
+          <nav
+            className="bottom-nav"
+            style={{
+              position: "fixed",
+              bottom: 12,
+              left: 14,
+              right: 14,
+              maxWidth: 400,
+              margin: "0 auto",
+              height: 72,
+              padding: "0 14px",
+              borderRadius: 36,
+              background: "rgba(255,255,255,0.84)",
+              backdropFilter: "blur(18px)",
+              WebkitBackdropFilter: "blur(18px)",
+              border: "1.5px solid rgba(255,255,255,0.95)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-around",
+              zIndex: 900,
+              boxShadow: "0 10px 30px rgba(108,92,231,0.22)",
+              overflow: "visible",
+            }}
+          >
+            {NAV.map(item => {
+              const active = page === item.id;
+              const isCenter = item.id === "rooms";
 
-                if (isCenter) {
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={handleCreateRoom}
-                      aria-label="Create Room"
-                      style={{
-                        width: 58,
-                        height: 58,
-                        borderRadius: "50%",
-                        border: "3px solid rgba(255,255,255,0.9)",
-                        background:
-                          "radial-gradient(circle at 35% 30%, #93c5fd 0%, #3b82f6 55%, #4f46e5 100%)",
-                        boxShadow:
-                          "0 0 18px rgba(59,130,246,0.8), 0 0 34px rgba(99,102,241,0.55)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        cursor: "pointer",
-                        marginTop: -26,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-                        <path d="M12 15a3 3 0 0 0 3-3V7a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Z" fill="#fff" />
-                        <path
-                          d="M19 11a7 7 0 0 1-14 0M12 18v3M8.5 21h7"
-                          stroke="#fff"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    </button>
-                  );
-                }
-
+              if (isCenter) {
                 return (
                   <button
                     key={item.id}
-                    onClick={() => changePage(item.id as NavPage)}
+                    onClick={handleCreateRoom}
+                    aria-label="Create Room"
                     style={{
+                      width: 60,
+                      height: 60,
+                      borderRadius: "50%",
+                      border: "3px solid rgba(255,255,255,0.95)",
+                      background:
+                        "radial-gradient(circle at 35% 30%, #93c5fd 0%, #3b82f6 55%, #4f46e5 100%)",
+                      boxShadow:
+                        "0 0 18px rgba(59,130,246,0.75), 0 0 34px rgba(99,102,241,0.5)",
                       display: "flex",
-                      flexDirection: "column",
                       alignItems: "center",
                       justifyContent: "center",
-                      background: "none",
-                      border: "none",
                       cursor: "pointer",
-                      padding: 4,
-                      transform: active ? "scale(1.08)" : "scale(1)",
-                      transition: "transform 0.18s ease",
-                      position: "relative",
-                      minWidth: 52,
+                      marginTop: -28,
+                      flexShrink: 0,
+                      padding: 0,
                     }}
                   >
-                    <div style={{ position: "relative", width: 34, height: 34 }}>
-                      <img
-                        src={item.img}
-                        alt={item.label}
-                        style={{
-                          width: "100%",
-                          height: "100%",
-                          objectFit: "contain",
-                          borderRadius: 10,
-                          filter: active
-                            ? "drop-shadow(0 0 8px rgba(255,255,255,0.95))"
-                            : "drop-shadow(0 2px 4px rgba(0,0,0,0.35))",
-                          opacity: active ? 1 : 0.9,
-                        }}
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                      <path d="M12 15a3 3 0 0 0 3-3V7a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Z" fill="#fff" />
+                      <path
+                        d="M19 11a7 7 0 0 1-14 0M12 18v3M8.5 21h7"
+                        stroke="#fff"
+                        strokeWidth="2"
+                        strokeLinecap="round"
                       />
-                      {item.id === "chats" && profile && <ChatBadge uid={profile.uid} />}
-                    </div>
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: 800,
-                        color: "#fff",
-                        textShadow: "0 1px 3px rgba(0,0,0,0.75)",
-                        marginTop: 2,
-                        lineHeight: 1,
-                      }}
-                    >
-                      {item.label}
-                    </span>
+                    </svg>
                   </button>
                 );
-              })}
-            </nav>
-          )}
+              }
+
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => changePage(item.id as NavPage)}
+                  aria-label={item.label}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "none",
+                    border: "none",
+                    cursor: "pointer",
+                    padding: 4,
+                    transform: active ? "scale(1.08)" : "scale(1)",
+                    transition: "transform 0.18s ease",
+                    position: "relative",
+                  }}
+                >
+                  <div style={{ position: "relative", width: 44, height: 44 }}>
+                    <img
+                      src={item.img}
+                      alt={item.label}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "contain",
+                        filter: active
+                          ? "drop-shadow(0 0 8px rgba(108,92,231,0.85))"
+                          : "drop-shadow(0 2px 4px rgba(0,0,0,0.18))",
+                        opacity: active ? 1 : 0.85,
+                      }}
+                    />
+                    {item.id === "chats" && profile && <ChatBadge uid={profile.uid} />}
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
         {viewedProfile && (
           <ProfileViewModal
