@@ -139,6 +139,8 @@ export default function VoiceRoomPage({
   const presenceCleanupRef = useRef<(() => void) | null>(null);
   const joinTimestampRef = useRef(Date.now());
   const chatClearedAtRef = useRef(0);
+  // 🆕 Track already-processed incoming gift messages
+  const seenGiftMsgIds = useRef<Set<string>>(new Set());
 
   const showToast = (msg: string, _type?: string, _icon?: string) => {
     setToast(msg);
@@ -384,6 +386,40 @@ export default function VoiceRoomPage({
     msgEnd.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // 🆕 INCOMING GIFT LISTENER — dusre user ka gift sabko dikhe
+  useEffect(() => {
+    messages.forEach((m: any) => {
+      if (m.type !== "gift" || !m.gift) return;
+
+      const key =
+        m.id ||
+        `${m.timestamp}|${m.userId}|${m.text}|${m.gift?.combo || ""}`;
+      if (seenGiftMsgIds.current.has(key)) return;
+      seenGiftMsgIds.current.add(key);
+
+      // Khud ka bheja gift already locally trigger ho chuka hai
+      if (m.userId === user.uid) return;
+
+      const g = m.gift;
+      giftAnim.triggerGift(
+        {
+          emoji: g.emoji || "🎁",
+          name: g.name || "Gift",
+          url: g.url || "",
+          soundUrl: g.soundUrl || "",
+          animationType: g.animationType || "float",
+        },
+        g.combo || 1,
+        g.targetName || "User",
+        g.targetUid || "all",
+        {
+          senderName: g.senderName || m.username || "User",
+          playSound: false, // remote par double sound avoid
+        },
+      );
+    });
+  }, [messages, user.uid]);
+
   useEffect(() => subscribeWaitlist(roomId, setWaitlist), [roomId]);
 
   useEffect(() => {
@@ -530,6 +566,10 @@ export default function VoiceRoomPage({
     if (targetUid === "all") {
       recipientId = "all";
       recipientName = "Everyone";
+    } else if (targetUid === user.uid) {
+      // 🆕 Self-gift
+      recipientId = user.uid;
+      recipientName = user.name || "You";
     } else {
       const targetSeat = occupiedSeats.find((s) => s.userId === targetUid);
       if (targetSeat) {
@@ -561,12 +601,19 @@ export default function VoiceRoomPage({
       animationType: (gift as any).animationType || "float",
     };
 
-    giftAnim.triggerGift(giftObj, combo, recipientName, targetUid);
+    // 🆕 Sender ke screen par local animation (senderName + sound)
+    giftAnim.triggerGift(giftObj, combo, recipientName, targetUid, {
+      senderName: user.name,
+      playSound: true,
+    });
 
     const comboLabel = combo > 1 ? ` x${combo}` : "";
     showToast(`Sent ${giftObj.emoji} ${gift.name}${comboLabel} to ${recipientName}`);
 
-    if (targetUid !== "all") {
+    const isSelfGift = recipientId === user.uid;
+
+    // 🆕 Self-gift par notification/recordGift skip
+    if (targetUid !== "all" && !isSelfGift) {
       recordGift({
         senderId: user.uid, senderName: user.name, senderAvatar: user.avatar,
         receiverId: recipientId, receiverName: recipientName,
@@ -579,7 +626,7 @@ export default function VoiceRoomPage({
         body: `${user.name} sent you ${giftObj.emoji} ${gift.name}${comboLabel}!`,
         icon: giftObj.emoji, fromUid: user.uid, fromName: user.name,
       }).catch(console.error);
-    } else {
+    } else if (targetUid === "all") {
       occupiedSeats.forEach((s) => {
         if (!s.userId || s.userId === user.uid) return;
         sendNotification(s.userId, {
@@ -590,11 +637,24 @@ export default function VoiceRoomPage({
       });
     }
 
+    // 🆕 Room message mein gift metadata — dusre clients animation trigger karenge
     sendRoomMessage(roomId, {
       userId: user.uid, username: user.name, avatar: user.avatar,
       text: `sent ${giftObj.emoji} ${gift.name}${comboLabel} to ${recipientName}`,
       type: "gift",
-    }).catch(console.error);
+      gift: {
+        emoji: giftObj.emoji,
+        name: giftObj.name,
+        url: giftObj.url,
+        soundUrl: giftObj.soundUrl,
+        animationType: giftObj.animationType,
+        combo,
+        targetUid,
+        targetName: recipientName,
+        senderId: user.uid,
+        senderName: user.name,
+      },
+    } as any).catch(console.error);
   };
 
   const handleReaction = (emoji: string) => {
@@ -763,7 +823,6 @@ export default function VoiceRoomPage({
     });
   }
 
-  // ✅ FIX: emojiOpenGlobal ko anyPopupOpen se HATA diya taaki bottom bar na gayab ho
   const anyPopupOpen =
     showGiftPanel ||
     showProfileSheet ||
@@ -970,7 +1029,6 @@ export default function VoiceRoomPage({
           onClapClick={() => handleReaction("👏")}
         />
 
-        {/* Bottom bar — emoji open hone par bhi visible rahega, other sheets par hide */}
         {!bottomBarHidden && (
           <BottomBarInline
             room={room}
@@ -1183,7 +1241,6 @@ export default function VoiceRoomPage({
           </div>
         )}
 
-        {/* ✅ MiniProfileUI with currentUser -> Chat opens ActiveChatView, Back returns to MiniProfileUI + Room */}
         {miniProfileUser && (
           <MiniProfileUI
             visible={true}
@@ -1211,8 +1268,6 @@ export default function VoiceRoomPage({
               showToast(`Viewing ${miniProfileUser.name}'s profile...`);
             }}
             onChat={(clicked) => {
-              // Jab currentUser pass hai, MiniProfileUI internally ActiveChatView kholta hai
-              // aur Back par wapas MiniProfileUI dikhata hai. Fallback only if needed:
               const target = clicked || miniProfileUser;
               if (!user && target?.id && onMessage) {
                 setMiniProfileUser(null);
@@ -1584,7 +1639,7 @@ function ChatSectionInline({
   );
 }
 
-/* ─── Bottom Bar (FIXED: Toolbar stays visible on Emoji click + proper z-index layering) ─── */
+/* ─── Bottom Bar ─── */
 function BottomBarInline({
   inputText, setInputText, isMuted, isSpeakerOff, isOnSeat,
   onSendChat, onSendEmoji, onOpenGiftPanel,
@@ -1632,7 +1687,6 @@ function BottomBarInline({
     if (inputOpen) setTimeout(() => inputRef.current?.focus(), 80);
   }, [inputOpen]);
 
-  // Mention → auto-open chat input
   useEffect(() => {
     if (openInputSignal && openInputSignal > 0) {
       setInputOpen(true);
@@ -1653,7 +1707,6 @@ function BottomBarInline({
 
   return (
     <>
-      {/* Emoji backdrop — toolbar (1060) ke neeche, emoji picker (1020) ke saath */}
       {showEmoji && (
         <div
           onClick={() => setShowEmoji(false)}
@@ -1661,7 +1714,6 @@ function BottomBarInline({
         />
       )}
 
-      {/* Chat input – floats ABOVE toolbar when no keyboard */}
       {inputOpen && (
         <div
           style={{
@@ -1729,7 +1781,6 @@ function BottomBarInline({
         </div>
       )}
 
-      {/* EmojiPicker wrapper — sits below toolbar so toolbar icons always visible */}
       <div style={{ position: "relative", zIndex: 1020, pointerEvents: showEmoji ? "auto" : "none" }}>
         <EmojiPicker
           open={showEmoji && keyboardHeight === 0}
@@ -1741,7 +1792,6 @@ function BottomBarInline({
         />
       </div>
 
-      {/* ✅ FIXED Toolbar: stays mounted & visible even when showEmoji is true */}
       {keyboardHeight === 0 && (
         <div style={{
           position: "fixed",
@@ -2249,97 +2299,4 @@ function RPSSection({ title, children }: { title: string; children?: React.React
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 500 }}>
-        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fbbf24" }} />
-        {title}
-      </div>
-      <div style={{ marginTop: 12, paddingLeft: 14 }}>{children}</div>
-    </div>
-  );
-}
-
-function RPSMemberRow({
-  m, crown, numericId,
-}: {
-  m: any; crown?: boolean; numericId?: string;
-}) {
-  const rawId = m.uid || "";
-  const name = m.name || "Member";
-  const avatarUrl = getSafeAvatarUrl(m.avatar);
-  const displayId = numericId || rawId.slice(0, 8);
-
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
-      <div style={{
-        width: 44, height: 44, borderRadius: "50%",
-        background: "linear-gradient(135deg,#1d4ed8,#6d28d9)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        overflow: "hidden", fontWeight: 700,
-      }}>
-        {isValidImgUrl(avatarUrl) ? (
-          <img src={avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-        ) : (
-          name.slice(0, 2).toUpperCase()
-        )}
-      </div>
-      <div>
-        <div style={{ fontSize: 14, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
-          {crown && <Crown size={14} color="#fbbf24" />}
-          {name}
-        </div>
-        <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>
-          ID: {displayId}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function RPSEmpty({ text }: { text: string }) {
-  return <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 10 }}>{text}</div>;
-}
-
-const RPS = {
-  backdrop: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 40 } as React.CSSProperties,
-  sheet: {
-    position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
-    width: "100%", maxWidth: 430, height: "78%",
-    background: "#252526", borderTopLeftRadius: 22, borderTopRightRadius: 22,
-    zIndex: 50, display: "flex", flexDirection: "column",
-    borderTop: "1px solid rgba(255,255,255,0.1)", color: "white",
-  } as React.CSSProperties,
-  card: { background: "#2c2c2e", borderRadius: 16, overflow: "hidden" } as React.CSSProperties,
-  iconBtn: {
-    width: 36, height: 36, borderRadius: 10,
-    background: "rgba(255,255,255,0.06)", border: "none",
-    color: "white", cursor: "pointer",
-    display: "flex", alignItems: "center", justifyContent: "center",
-  } as React.CSSProperties,
-  avatarBox: {
-    width: 64, height: 64, borderRadius: 14,
-    background: "linear-gradient(135deg,#1e3a8a,#4c1d95)",
-    border: "1px solid rgba(56,189,248,0.4)",
-    overflow: "hidden", display: "flex", alignItems: "center",
-    justifyContent: "center", flexShrink: 0,
-  } as React.CSSProperties,
-  text: { fontSize: 14, color: "#d1d5db", margin: 0 } as React.CSSProperties,
-  input: {
-    width: "100%", marginTop: 8, padding: 14, borderRadius: 12,
-    background: "#414144", color: "white", outline: "none",
-    border: "1px solid rgba(255,255,255,0.1)", fontSize: 14,
-  } as React.CSSProperties,
-  primaryBtn: {
-    width: "100%", padding: 14, borderRadius: 12,
-    background: "#f59e0b", color: "black", fontWeight: 600,
-    border: "none", cursor: "pointer", fontSize: 15,
-  } as React.CSSProperties,
-  secondaryBtn: {
-    width: "100%", padding: 14, borderRadius: 12,
-    background: "#414144", color: "white", border: "none",
-    cursor: "pointer", fontSize: 15,
-  } as React.CSSProperties,
-  photoRow: {
-    background: "#2c2c2e", borderRadius: 16, padding: 16,
-    display: "flex", justifyContent: "space-between", alignItems: "center",
-    color: "white", cursor: "pointer", border: "none", width: "100%",
-  } as React.CSSProperties,
-};
+        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fbb
