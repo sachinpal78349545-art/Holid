@@ -2299,4 +2299,97 @@ function RPSSection({ title, children }: { title: string; children?: React.React
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 500 }}>
-        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fbb
+        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fbbf24" }} />
+        {title}
+      </div>
+      <div style={{ marginTop: 12, paddingLeft: 14 }}>{children}</div>
+    </div>
+  );
+}
+
+function RPSMemberRow({
+  m, crown, numericId,
+}: {
+  m: any; crown?: boolean; numericId?: string;
+}) {
+  const rawId = m.uid || "";
+  const name = m.name || "Member";
+  const avatarUrl = getSafeAvatarUrl(m.avatar);
+  const displayId = numericId || rawId.slice(0, 8);
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+      <div style={{
+        width: 44, height: 44, borderRadius: "50%",
+        background: "linear-gradient(135deg,#1d4ed8,#6d28d9)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        overflow: "hidden", fontWeight: 700,
+      }}>
+        {isValidImgUrl(avatarUrl) ? (
+          <img src={avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        ) : (
+          name.slice(0, 2).toUpperCase()
+        )}
+      </div>
+      <div>
+        <div style={{ fontSize: 14, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
+          {crown && <Crown size={14} color="#fbbf24" />}
+          {name}
+        </div>
+        <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>
+          ID: {displayId}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RPSEmpty({ text }: { text: string }) {
+  return <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 10 }}>{text}</div>;
+}
+
+const RPS = {
+  backdrop: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 40 } as React.CSSProperties,
+  sheet: {
+    position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
+    width: "100%", maxWidth: 430, height: "78%",
+    background: "#252526", borderTopLeftRadius: 22, borderTopRightRadius: 22,
+    zIndex: 50, display: "flex", flexDirection: "column",
+    borderTop: "1px solid rgba(255,255,255,0.1)", color: "white",
+  } as React.CSSProperties,
+  card: { background: "#2c2c2e", borderRadius: 16, overflow: "hidden" } as React.CSSProperties,
+  iconBtn: {
+    width: 36, height: 36, borderRadius: 10,
+    background: "rgba(255,255,255,0.06)", border: "none",
+    color: "white", cursor: "pointer",
+    display: "flex", alignItems: "center", justifyContent: "center",
+  } as React.CSSProperties,
+  avatarBox: {
+    width: 64, height: 64, borderRadius: 14,
+    background: "linear-gradient(135deg,#1e3a8a,#4c1d95)",
+    border: "1px solid rgba(56,189,248,0.4)",
+    overflow: "hidden", display: "flex", alignItems: "center",
+    justifyContent: "center", flexShrink: 0,
+  } as React.CSSProperties,
+  text: { fontSize: 14, color: "#d1d5db", margin: 0 } as React.CSSProperties,
+  input: {
+    width: "100%", marginTop: 8, padding: 14, borderRadius: 12,
+    background: "#414144", color: "white", outline: "none",
+    border: "1px solid rgba(255,255,255,0.1)", fontSize: 14,
+  } as React.CSSProperties,
+  primaryBtn: {
+    width: "100%", padding: 14, borderRadius: 12,
+    background: "#f59e0b", color: "black", fontWeight: 600,
+    border: "none", cursor: "pointer", fontSize: 15,
+  } as React.CSSProperties,
+  secondaryBtn: {
+    width: "100%", padding: 14, borderRadius: 12,
+    background: "#414144", color: "white", border: "none",
+    cursor: "pointer", fontSize: 15,
+  } as React.CSSProperties,
+  photoRow: {
+    background: "#2c2c2e", borderRadius: 16, padding: 16,
+    display: "flex", justifyContent: "space-between", alignItems: "center",
+    color: "white", cursor: "pointer", border: "none", width: "100%",
+  } as React.CSSProperties,
+};
