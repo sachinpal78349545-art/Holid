@@ -48,6 +48,16 @@ export interface GiftAnimationState {
   flyingGifts: FlyingGiftItem[];
 }
 
+interface TriggerGiftOpts {
+  senderName?: string;
+  playSound?: boolean;
+}
+
+/* Durations (ms) – tune here */
+const D_FLOAT_FLY = 3500;
+const D_MARQUEE = 4200;
+const D_FLYING_ITEM = 2200;
+
 /* ───────── Hook ───────── */
 export function useGiftAnimations(userUid?: string) {
   const [giftFly, setGiftFly] = useState<GiftFlyState | null>(null);
@@ -61,7 +71,7 @@ export function useGiftAnimations(userUid?: string) {
     const id = floatId.current++;
     const x = 10 + Math.random() * 60;
     setFloats((prev) => [...prev, { id, item, x, big }]);
-    setTimeout(() => setFloats((prev) => prev.filter((f) => f.id !== id)), big ? 3200 : 2800);
+    setTimeout(() => setFloats((prev) => prev.filter((f) => f.id !== id)), big ? 3600 : 3000);
   };
 
   const spawnFloatAtSeat = (emoji: string) => {
@@ -82,19 +92,22 @@ export function useGiftAnimations(userUid?: string) {
 
     const id = floatId.current++;
     setSeatFloats((prev) => [...prev, { id, emoji, left, top }]);
-    setTimeout(() => setSeatFloats((prev) => prev.filter((f) => f.id !== id)), 2200);
+    setTimeout(() => setSeatFloats((prev) => prev.filter((f) => f.id !== id)), 2400);
   };
 
   const triggerGift = (
     gift: { emoji: string; name: string; url?: string; soundUrl?: string; animationType?: string },
     combo: number,
     recipientName: string,
-    targetUid?: string | "all"
+    targetUid?: string | "all",
+    opts?: TriggerGiftOpts,
   ) => {
+    const senderName = opts?.senderName || "You";
+    const playSound = opts?.playSound !== false;
     const comboLabel = combo > 1 ? ` x${combo}` : "";
     const giftUrl = typeof gift.url === "string" && gift.url.trim() ? gift.url.trim() : undefined;
 
-    if (gift.soundUrl) {
+    if (playSound && gift.soundUrl) {
       try {
         const audio = new Audio(gift.soundUrl);
         audio.volume = 0.7;
@@ -108,20 +121,22 @@ export function useGiftAnimations(userUid?: string) {
       url: giftUrl,
       label: `${gift.name}${comboLabel}`,
       giftName: gift.name,
-      sender: "You",
+      sender: senderName,
       receiver: recipientName,
       combo,
       animationType: gift.animationType || "float",
     });
-    setGiftMarquee(`Hi sent ${gift.emoji || "🎁"} ${gift.name}${comboLabel} to ${recipientName}`);
+    setGiftMarquee(
+      `${senderName} sent ${gift.emoji || "🎁"} ${gift.name}${comboLabel} to ${recipientName}`,
+    );
 
-    setTimeout(() => setGiftFly(null), 2600);
-    setTimeout(() => setGiftMarquee(null), 3600);
+    setTimeout(() => setGiftFly(null), D_FLOAT_FLY);
+    setTimeout(() => setGiftMarquee(null), D_MARQUEE);
 
     // Flying gifts from bottom to target DP(s)
-    const seatEls = Array.from(document.querySelectorAll<HTMLElement>("[data-seat-uid]")).filter(
-      (el) => !!el.dataset.seatUid
-    );
+    const seatEls = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-seat-uid]"),
+    ).filter((el) => !!el.dataset.seatUid);
 
     const startX = window.innerWidth / 2;
     const startY = window.innerHeight - 75;
@@ -138,6 +153,9 @@ export function useGiftAnimations(userUid?: string) {
       if (el) {
         const r = el.getBoundingClientRect();
         targets.push({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      } else if (targetUid === userUid) {
+        // Self-gift: seat element na mile (ghost / left seat) to bhi apne center par dikhao
+        targets.push({ x: window.innerWidth / 2, y: window.innerHeight * 0.22 });
       }
     }
 
@@ -163,7 +181,7 @@ export function useGiftAnimations(userUid?: string) {
         setFlyingGifts((prev) => [...prev, item]);
         setTimeout(() => {
           setFlyingGifts((prev) => prev.filter((f) => f.id !== id));
-        }, 1750);
+        }, D_FLYING_ITEM);
       }, idx * 80);
     });
 
@@ -223,7 +241,6 @@ export function GiftVisuals({
 
   return (
     <>
-      {/* Local keyframes so animations always work */}
       <style>{`
         @keyframes giftReveal {
           0% { opacity: 0; transform: translateX(-50%) scale(0.6); }
@@ -296,7 +313,7 @@ export function GiftVisuals({
             fontSize: f.big ? 46 : 32,
             zIndex: 500,
             pointerEvents: "none",
-            animation: "emojiFloat 2.8s ease-out forwards",
+            animation: "emojiFloat 3s ease-out forwards",
           }}
         >
           {f.item}
@@ -321,7 +338,7 @@ export function GiftVisuals({
               // @ts-ignore
               "--dx": `${dx}px`,
               "--dy": `${dy}px`,
-              animation: "flyGiftToSeat 1.7s cubic-bezier(0.22, 1, 0.36, 1) forwards",
+              animation: "flyGiftToSeat 2s cubic-bezier(0.22, 1, 0.36, 1) forwards",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
@@ -574,7 +591,7 @@ export function GiftVisuals({
                 zIndex: 1500,
                 textAlign: "center",
                 pointerEvents: "none",
-                animation: "giftReveal 2.6s ease forwards",
+                animation: "giftReveal 3.5s ease forwards",
               }}
             >
               <div
@@ -634,7 +651,7 @@ export function GiftVisuals({
             alignItems: "center",
             justifyContent: "space-between",
             boxShadow: "0 6px 20px rgba(0,0,0,0.5)",
-            animation: "bannerSlide 3.5s forwards ease-in-out",
+            animation: "bannerSlide 4.2s forwards ease-in-out",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}>
@@ -679,7 +696,7 @@ export function GiftVisuals({
             pointerEvents: "none",
             fontSize: 30,
             transform: "translate(-50%, -50%)",
-            animation: "seatFloatRise 2.2s ease-out forwards",
+            animation: "seatFloatRise 2.4s ease-out forwards",
             filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.6))",
           }}
         >
