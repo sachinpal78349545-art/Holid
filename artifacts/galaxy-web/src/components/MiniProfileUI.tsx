@@ -1,9 +1,8 @@
 // src/components/MiniProfileUI.tsx
-// Mini Profile Bottom Sheet – With Level Badges + Chat Connected
 import React, { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import ActiveChatView from "./ActiveChatView";
-import { LevelNameplate, LevelBadgeMini } from "./LevelBadge";
+import { LevelNameplate } from "./LevelBadge";
 import type { UserProfile } from "../lib/userService";
 
 export interface MiniProfileBadge {
@@ -167,35 +166,20 @@ export default function MiniProfileUI({
 
   const handleChatClick = () => {
     const targetUid = String(user.id || user.numericId || "").trim();
-
     if (currentUser && targetUid && targetUid !== currentUser.uid) {
       setChatTargetUser(user);
       return;
     }
-
     onChat?.(user);
     try {
       if (targetUid) {
         sessionStorage.setItem("pending_chat_uid", targetUid);
-        sessionStorage.setItem(
-          "pending_chat_profile",
-          JSON.stringify({
-            uid: targetUid,
-            name: user.name || "User",
-            avatar: user.avatar || "",
-          })
-        );
       }
     } catch {}
-
     if (typeof window !== "undefined" && targetUid) {
       window.dispatchEvent(
         new CustomEvent("openUserChat", {
-          detail: {
-            uid: targetUid,
-            name: user.name || "User",
-            avatar: user.avatar || "",
-          },
+          detail: { uid: targetUid, name: user.name || "User", avatar: user.avatar || "" },
         })
       );
     }
@@ -236,7 +220,6 @@ export default function MiniProfileUI({
 
   const badgeList = normalizeBadges(user.badges);
   const rankLabel = user.rankLabel ?? (user.role === "owner" ? "TOP 1" : "");
-
   const userLevel = Number(user.level || 1);
 
   const content = (
@@ -275,56 +258,9 @@ export default function MiniProfileUI({
             overflow: "hidden",
             zIndex: 2,
           }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              left: -20,
-              top: -10,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background:
-                "radial-gradient(circle, rgba(251,191,36,0.45), transparent 70%)",
-            }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              right: -20,
-              top: -10,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background:
-                "radial-gradient(circle, rgba(236,72,153,0.45), transparent 70%)",
-            }}
-          />
+        />
 
-          {badgeList.length > 0 && (
-            <div
-              style={{
-                position: "absolute",
-                left: 16,
-                bottom: 20,
-                fontSize: 16,
-                fontWeight: 900,
-                color: "#fff",
-                textShadow: "0 2px 6px rgba(0,0,0,0.7)",
-                letterSpacing: 0.4,
-                zIndex: 3,
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-              }}
-            >
-              <span>{badgeList[0].icon}</span>
-              <span>{badgeList[0].label}</span>
-            </div>
-          )}
-        </div>
-
-        {/* ═══ PROTRUDING AVATAR + Mini Level Badge ═══ */}
+        {/* ═══ PROTRUDING AVATAR (Clean — no broken corner badge) ═══ */}
         <div
           className="absolute top-0 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center"
           style={{ width: 112, height: 112 }}
@@ -396,25 +332,6 @@ export default function MiniProfileUI({
             </div>
           </div>
 
-          {/* ✅ Mini Level Badge on Avatar Corner */}
-          <div
-            style={{
-              position: "absolute",
-              bottom: 2,
-              left: -2,
-              zIndex: 60,
-              background: "rgba(255,255,255,0.95)",
-              borderRadius: 14,
-              padding: 2,
-              boxShadow: "0 3px 10px rgba(0,0,0,0.25)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <LevelBadgeMini level={userLevel} size={26} />
-          </div>
-
           {rankLabel ? (
             <div
               style={{
@@ -450,7 +367,7 @@ export default function MiniProfileUI({
             minHeight: "58dvh",
             background: "linear-gradient(180deg,#ffffff 0%,#f6f8ff 100%)",
             borderRadius: "24px 24px 0 0",
-            padding: "74px 16px calc(18px + env(safe-area-inset-bottom, 16px))",
+            padding: "72px 16px calc(18px + env(safe-area-inset-bottom, 16px))",
             boxShadow: "0 -12px 36px rgba(0,0,0,0.55)",
             color: "#0f172a",
             boxSizing: "border-box",
@@ -484,6 +401,7 @@ export default function MiniProfileUI({
             ✕
           </button>
 
+          {/* Name + Gender/Age Pill */}
           <div
             style={{
               display: "flex",
@@ -526,45 +444,48 @@ export default function MiniProfileUI({
             </span>
           </div>
 
-          {/* ✅ Level Nameplate Banner */}
-          <div
-            style={{
-              marginTop: 10,
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              width: "100%",
-            }}
-          >
-            <LevelNameplate level={userLevel} width={220} />
-          </div>
-
-          {/* Role + VIP */}
+          {/* ✅ Screenshot 2 Row: [Lv.X Badge] [Owner Pill] */}
           <div
             style={{
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               gap: 10,
-              marginTop: 10,
+              marginTop: 12,
+              flexWrap: "wrap",
             }}
           >
+            <LevelNameplate level={userLevel} width={112} />
+
             <span
               style={{
                 background: "linear-gradient(90deg,#fbbf24,#f59e0b)",
                 color: "#fff",
                 fontSize: 12,
                 fontWeight: 800,
-                padding: "4px 14px",
+                padding: "6px 18px",
                 borderRadius: 999,
                 boxShadow: "0 2px 8px rgba(245,158,11,0.35)",
+                whiteSpace: "nowrap",
               }}
             >
               {roleLabel}
             </span>
+          </div>
 
-            {badgeList.length > 0 &&
-              badgeList.map((b, i) => (
+          {/* VIP / SVIP badges only if present */}
+          {badgeList.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                marginTop: 8,
+              }}
+            >
+              {badgeList.map((b, i) => (
                 <span
                   key={`${b.label}_${i}`}
                   style={{
@@ -575,7 +496,6 @@ export default function MiniProfileUI({
                     padding: "4px 12px",
                     borderRadius: 999,
                     border: `1px solid ${b.border}`,
-                    boxShadow: "0 2px 10px rgba(220,38,38,0.3)",
                     display: "inline-flex",
                     alignItems: "center",
                     gap: 4,
@@ -586,20 +506,25 @@ export default function MiniProfileUI({
                   <span>{b.label}</span>
                 </span>
               ))}
-          </div>
+            </div>
+          )}
 
+          {/* ID | Followers (single line, no breaking) */}
           <p
             style={{
-              marginTop: 14,
+              marginTop: 12,
               fontSize: 13,
               color: "#64748b",
               fontWeight: 600,
               textAlign: "center",
-              wordBreak: "break-all",
-              padding: "0 8px",
+              padding: "0 12px",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              maxWidth: "100%",
             }}
           >
-            Id: {displayId} <span style={{ opacity: 0.5 }}>|</span>{" "}
+            Id: {displayId.slice(0, 12)} <span style={{ opacity: 0.5 }}>|</span>{" "}
             <span style={{ color: "#334155", fontWeight: 700 }}>
               {followers} Followers
             </span>
