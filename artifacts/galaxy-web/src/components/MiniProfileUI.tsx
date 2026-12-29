@@ -1,8 +1,9 @@
 // src/components/MiniProfileUI.tsx
-// Mini Profile Bottom Sheet – Chat connected to ActiveChatView with Back → MiniProfileUI flow
+// Mini Profile Bottom Sheet – With Level Badges + Chat Connected
 import React, { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import ActiveChatView from "./ActiveChatView";
+import { LevelNameplate, LevelBadgeMini } from "./LevelBadge";
 import type { UserProfile } from "../lib/userService";
 
 export interface MiniProfileBadge {
@@ -31,7 +32,6 @@ export interface MiniProfileUser {
 
 export interface MiniProfileUIProps {
   user: MiniProfileUser;
-  /** Logged-in user (Room se pass karo taaki Chat directly khule aur Back par MiniProfileUI wapas aaye) */
   currentUser?: UserProfile;
   visible?: boolean;
   onClose?: () => void;
@@ -132,7 +132,6 @@ export default function MiniProfileUI({
     setFollowers(user.followersCount || 0);
   }, [user.id, user.isFollowing, user.followersCount]);
 
-  // Agar user ya visible change ho toh internal chat reset karo
   useEffect(() => {
     if (!visible) setChatTargetUser(null);
   }, [visible, user.id]);
@@ -166,17 +165,14 @@ export default function MiniProfileUI({
     }, 1400);
   };
 
-  /* ─── Chat Button → ActiveChatView open (Back par wapas MiniProfileUI) ─── */
   const handleChatClick = () => {
     const targetUid = String(user.id || user.numericId || "").trim();
 
-    // Agar currentUser available hai toh directly isi Room ke upar chat kholo
     if (currentUser && targetUid && targetUid !== currentUser.uid) {
       setChatTargetUser(user);
       return;
     }
 
-    // Fallback: parent callback + global event + sessionStorage
     onChat?.(user);
     try {
       if (targetUid) {
@@ -205,7 +201,6 @@ export default function MiniProfileUI({
     }
   };
 
-  /* ─── Agar Chat open hai toh full-screen ActiveChatView dikhao ─── */
   if (chatTargetUser && currentUser) {
     const chatOverlay = (
       <div style={{ position: "fixed", inset: 0, zIndex: 10000 }}>
@@ -216,18 +211,15 @@ export default function MiniProfileUI({
             name: chatTargetUser.name,
             avatar: chatTargetUser.avatar,
           }}
-          onBack={() => setChatTargetUser(null)} // Back -> wapas MiniProfileUI
+          onBack={() => setChatTargetUser(null)}
         />
       </div>
     );
     return createPortal(chatOverlay, document.body);
   }
 
-  /* ─── Same ID everywhere: numericId preferred, else id ─── */
   const rawId = String(user.numericId ?? user.id ?? "");
-  const displayId = rawId.startsWith("room_")
-    ? rawId.slice(5, 14)
-    : rawId;
+  const displayId = rawId.startsWith("room_") ? rawId.slice(5, 14) : rawId;
 
   const genderSymbol = user.gender?.toLowerCase() === "female" ? "♀" : "♂";
   const ageDisplay =
@@ -243,8 +235,9 @@ export default function MiniProfileUI({
       : user.role || "Member";
 
   const badgeList = normalizeBadges(user.badges);
-  const rankLabel =
-    user.rankLabel ?? (user.role === "owner" ? "TOP 1" : "");
+  const rankLabel = user.rankLabel ?? (user.role === "owner" ? "TOP 1" : "");
+
+  const userLevel = Number(user.level || 1);
 
   const content = (
     <div
@@ -252,10 +245,8 @@ export default function MiniProfileUI({
       style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}
       onClick={onClose}
     >
-      {/* Dark backdrop */}
       <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px]" />
 
-      {/* Sheet wrapper — tall, avatar pops out */}
       <div
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-[430px] mx-auto"
@@ -333,7 +324,7 @@ export default function MiniProfileUI({
           )}
         </div>
 
-        {/* ═══ PROTRUDING AVATAR ═══ */}
+        {/* ═══ PROTRUDING AVATAR + Mini Level Badge ═══ */}
         <div
           className="absolute top-0 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center"
           style={{ width: 112, height: 112 }}
@@ -405,6 +396,25 @@ export default function MiniProfileUI({
             </div>
           </div>
 
+          {/* ✅ Mini Level Badge on Avatar Corner */}
+          <div
+            style={{
+              position: "absolute",
+              bottom: 2,
+              left: -2,
+              zIndex: 60,
+              background: "rgba(255,255,255,0.95)",
+              borderRadius: 14,
+              padding: 2,
+              boxShadow: "0 3px 10px rgba(0,0,0,0.25)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <LevelBadgeMini level={userLevel} size={26} />
+          </div>
+
           {rankLabel ? (
             <div
               style={{
@@ -440,7 +450,7 @@ export default function MiniProfileUI({
             minHeight: "58dvh",
             background: "linear-gradient(180deg,#ffffff 0%,#f6f8ff 100%)",
             borderRadius: "24px 24px 0 0",
-            padding: "68px 16px calc(18px + env(safe-area-inset-bottom, 16px))",
+            padding: "74px 16px calc(18px + env(safe-area-inset-bottom, 16px))",
             boxShadow: "0 -12px 36px rgba(0,0,0,0.55)",
             color: "#0f172a",
             boxSizing: "border-box",
@@ -516,30 +526,29 @@ export default function MiniProfileUI({
             </span>
           </div>
 
+          {/* ✅ Level Nameplate Banner */}
+          <div
+            style={{
+              marginTop: 10,
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              width: "100%",
+            }}
+          >
+            <LevelNameplate level={userLevel} width={220} />
+          </div>
+
+          {/* Role + VIP */}
           <div
             style={{
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               gap: 10,
-              marginTop: 12,
+              marginTop: 10,
             }}
           >
-            <span
-              style={{
-                background: "linear-gradient(135deg,#1d4ed8,#3b82f6)",
-                color: "#fff",
-                fontSize: 12,
-                fontWeight: 800,
-                padding: "4px 12px",
-                borderRadius: 999,
-                border: "1.5px solid #93c5fd",
-                boxShadow: "0 2px 8px rgba(37,99,235,0.3)",
-              }}
-            >
-              💎 Lv.{user.level ?? 1}
-            </span>
-
             <span
               style={{
                 background: "linear-gradient(90deg,#fbbf24,#f59e0b)",
@@ -553,21 +562,9 @@ export default function MiniProfileUI({
             >
               {roleLabel}
             </span>
-          </div>
 
-          {badgeList.length > 0 && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexWrap: "wrap",
-                gap: 8,
-                marginTop: 12,
-                padding: "0 8px",
-              }}
-            >
-              {badgeList.map((b, i) => (
+            {badgeList.length > 0 &&
+              badgeList.map((b, i) => (
                 <span
                   key={`${b.label}_${i}`}
                   style={{
@@ -589,8 +586,7 @@ export default function MiniProfileUI({
                   <span>{b.label}</span>
                 </span>
               ))}
-            </div>
-          )}
+          </div>
 
           <p
             style={{
@@ -616,7 +612,7 @@ export default function MiniProfileUI({
               display: "grid",
               gridTemplateColumns: "repeat(4,1fr)",
               gap: 8,
-              marginTop: 22,
+              marginTop: 20,
               padding: "0 4px",
             }}
           >
@@ -739,7 +735,6 @@ export default function MiniProfileUI({
   return createPortal(content, document.body);
 }
 
-/* ─── Small Action Button ─── */
 function ActionBtn({
   label,
   bg,
