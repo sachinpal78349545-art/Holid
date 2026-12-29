@@ -49,6 +49,7 @@ type NavPage =
   | "recharge"
   | "admin-recharge";
 
+// ✅ Exact filenames from public/ folder (.jpg, case-sensitive)
 const NAV = [
   { id: "home", img: "/Home.icon.png", label: "Home" },
   { id: "explore", img: "/Explore.Icon.png", label: "Explore" },
@@ -703,9 +704,17 @@ function AppInner() {
     typeof navigator !== "undefined" ? navigator.onLine === false : false;
 
   const isMainTab = ["home", "explore", "rooms", "chats", "mine"].includes(page);
+  const showBottomNav = !chatActive && isMainTab && !subPage;
 
   return (
     <div className="app-wrapper" style={bgStyle}>
+      {/* ✅ Fixed: move bottom spacing to scrollable pages, not the tab wrapper */}
+      <style>{`
+        .page-scroll {
+          padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+      `}</style>
+
       <div
         className="app-container"
         style={{
@@ -815,14 +824,13 @@ function AppInner() {
           </div>
         )}
 
-        {/* Persistent main tabs */}
+        {/* ✅ Persistent main tabs — NO paddingBottom here (fixes raised bar/cutoff) */}
         <div
           style={{
             flex: 1,
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
-            paddingBottom: "calc(92px + env(safe-area-inset-bottom, 0px))",
           }}
         >
           <div
@@ -966,7 +974,7 @@ function AppInner() {
         </div>
 
         {/* Clean white frosted bottom nav */}
-        {!chatActive && isMainTab && !subPage && (
+        {showBottomNav && (
           <nav
             className="bottom-nav"
             style={{
@@ -1276,6 +1284,126 @@ function ChatBadge({ uid }: { uid: string }) {
     >
       {count > 9 ? "9+" : count}
     </span>
+  );
+}
+
+// ✅ Fallback ProfileViewModal (was missing in your file)
+function ProfileViewModal({
+  profile,
+  currentUser,
+  onClose,
+  onMessage,
+}: {
+  profile: UserProfile;
+  currentUser: UserProfile;
+  onClose: () => void;
+  onMessage: (uid: string) => void;
+}) {
+  const avatar = String(profile.avatar || "");
+  const isImg = avatar.startsWith("http") || avatar.startsWith("/") || avatar.startsWith("data:");
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 2100,
+        background: "rgba(5,1,18,0.78)",
+        backdropFilter: "blur(8px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "100%",
+          maxWidth: 360,
+          borderRadius: 22,
+          padding: 20,
+          background: `linear-gradient(rgba(255,255,255,0.88), rgba(246,243,255,0.94)), url('/login-bg.jpg') center/cover`,
+          color: "#1B1638",
+          border: "1.5px solid rgba(255,255,255,0.95)",
+          boxShadow: "0 20px 50px rgba(35,20,80,0.35)",
+          textAlign: "center",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            onClick={onClose}
+            style={{ background: "none", border: "none", fontSize: 18, cursor: "pointer", color: "#1B1638" }}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div
+          style={{
+            width: 76,
+            height: 76,
+            borderRadius: "50%",
+            margin: "0 auto 10px",
+            background: "rgba(108,92,231,0.15)",
+            border: "2px solid rgba(108,92,231,0.35)",
+            overflow: "hidden",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 32,
+          }}
+        >
+          {isImg ? (
+            <img src={avatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : (
+            avatar || "👤"
+          )}
+        </div>
+
+        <h3 style={{ margin: "0 0 4px", fontSize: 18, fontWeight: 900 }}>{profile.name || "User"}</h3>
+        <p style={{ margin: "0 0 14px", fontSize: 12, color: "rgba(27,22,56,0.6)" }}>
+          Level {profile.level || 1} · ID: {String((profile as any).userId || profile.uid).slice(0, 9)}
+        </p>
+
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            onClick={() => {
+              onClose();
+              onMessage(profile.uid);
+            }}
+            style={{
+              flex: 1,
+              padding: "11px 0",
+              borderRadius: 14,
+              border: "none",
+              background: "linear-gradient(135deg, #6C5CE7, #8B7CF6)",
+              color: "#fff",
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            💬 Message
+          </button>
+          <button
+            onClick={onClose}
+            style={{
+              flex: 1,
+              padding: "11px 0",
+              borderRadius: 14,
+              border: "1px solid rgba(108,92,231,0.25)",
+              background: "rgba(255,255,255,0.8)",
+              color: "#1B1638",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
