@@ -1,60 +1,28 @@
-// ProfilePage.tsx – Clean, Unified Quick Actions, Full Admin Panel, Moderation Restored
+// ProfilePage.tsx – Clean, Unified Quick Actions, Full Admin Panel, Level Badges Added
 import React, { useState, useEffect, useCallback } from "react";
 import { signOut } from "firebase/auth";
 import { auth } from "../lib/firebase";
 import {
-  Backpack,
-  ChevronRight,
-  Copy,
-  Crown,
-  Gem,
-  HandCoins,
-  HelpCircle,
-  Settings,
-  Sparkles,
-  Store,
-  Trophy,
-  UsersRound,
-  Gift,
-  Shield,
+  Backpack, ChevronRight, Copy, Crown, Gem, HandCoins, HelpCircle,
+  Settings, Sparkles, Store, Trophy, UsersRound, Gift, Shield,
 } from "lucide-react";
 import {
-  UserProfile,
-  blockUser,
-  unblockUser,
-  getUser,
-  subscribeFriendRequests,
-  respondFriendRequest,
-  FriendRequest,
-  sendFriendRequest,
-  removeFriend,
-  searchUsers,
-  isSuperAdmin,
-  setOfficialRole,
-  removeOfficialRole,
-  getUserByUserId,
-  ensureSuperAdmin,
-  followUser,
-  banUser,
-  unbanUser,
-  isUserBanned,
-  deleteUserAvatar,
-  resetUserName,
-  setUserCoins,
+  UserProfile, blockUser, unblockUser, getUser, subscribeFriendRequests,
+  respondFriendRequest, FriendRequest, sendFriendRequest, removeFriend,
+  searchUsers, isSuperAdmin, setOfficialRole, removeOfficialRole,
+  getUserByUserId, ensureSuperAdmin, followUser, banUser, unbanUser,
+  isUserBanned, deleteUserAvatar, resetUserName, setUserCoins,
 } from "../lib/userService";
 import { sendGlobalAlert, clearGlobalAlerts } from "../lib/notificationService";
 import {
-  updateRoomSettings,
-  setRoomSeatCount,
-  setAutoEntryRoom,
-  getAutoEntryRoom,
-  ensureOfficialRoom,
-  ROOM_THEMES,
+  updateRoomSettings, setRoomSeatCount, setAutoEntryRoom,
+  getAutoEntryRoom, ensureOfficialRoom, ROOM_THEMES,
 } from "../lib/roomService";
 import { Report, getReportQueue, reviewReport } from "../lib/reportService";
 import { HELP_ARTICLES } from "../lib/supportService";
 import { getOrCreateConversation } from "../lib/chatService";
 import { useToast } from "../lib/toastContext";
+import { LevelNameplate, LevelBadgeMini } from "../components/LevelBadge";
 import TasksPanel from "../components/TasksPanel";
 import SuperAdminAvatar from "../components/SuperAdminAvatar";
 import FantasyFrame from "../components/frames/FantasyFrame";
@@ -119,9 +87,7 @@ function getProfileAge(birthday: string): string {
 
 /* ================= LIGHT BOTTOM SHEET ================= */
 function BottomSheet({
-  title,
-  children,
-  onClose,
+  title, children, onClose,
 }: {
   title?: string;
   children: React.ReactNode;
@@ -131,26 +97,18 @@ function BottomSheet({
     <div
       className="profile-sheet-light"
       style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 1100,
+        position: "fixed", inset: 0, zIndex: 1100,
         background: `linear-gradient(rgba(255,255,255,0.35), rgba(246,243,255,0.45)), url("${import.meta.env.BASE_URL}login-bg.jpg") center/cover no-repeat fixed`,
-        backgroundColor: "#EAE6FF",
-        display: "flex",
-        flexDirection: "column",
-        maxWidth: 430,
-        margin: "0 auto",
-        paddingTop: "env(safe-area-inset-top, 12px)",
-        fontFamily: "'Poppins', 'Inter', sans-serif",
-        color: "#1B1638",
+        backgroundColor: "#EAE6FF", display: "flex", flexDirection: "column",
+        maxWidth: 430, margin: "0 auto", paddingTop: "env(safe-area-inset-top, 12px)",
+        fontFamily: "'Poppins', 'Inter', sans-serif", color: "#1B1638",
       }}
     >
       <style>{`
         .profile-sheet-light .card {
           background: rgba(255,255,255,0.82) !important;
           border: 1px solid rgba(255,255,255,0.95) !important;
-          backdrop-filter: blur(12px);
-          color: #1B1638 !important;
+          backdrop-filter: blur(12px); color: #1B1638 !important;
           box-shadow: 0 6px 20px rgba(108,92,231,0.1);
         }
         .profile-sheet-light .btn-ghost {
@@ -160,8 +118,7 @@ function BottomSheet({
         }
         .profile-sheet-light .btn-primary {
           background: linear-gradient(135deg, #6C5CE7, #8B7CF6) !important;
-          color: #fff !important;
-          border: none !important;
+          color: #fff !important; border: none !important;
         }
         .profile-sheet-light .input-field {
           background: rgba(255,255,255,0.92) !important;
@@ -173,31 +130,18 @@ function BottomSheet({
       {title && (
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "14px 16px 10px",
-            borderBottom: "1px solid rgba(255,255,255,0.8)",
-            background: "rgba(255,255,255,0.72)",
-            backdropFilter: "blur(12px)",
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            padding: "14px 16px 10px", borderBottom: "1px solid rgba(255,255,255,0.8)",
+            background: "rgba(255,255,255,0.72)", backdropFilter: "blur(12px)",
           }}
         >
           <h2 style={{ fontSize: 17, fontWeight: 900, margin: 0, color: "#1B1638" }}>{title}</h2>
           <button
-            onClick={onClose}
-            aria-label="Close"
+            onClick={onClose} aria-label="Close"
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: 12,
-              background: "rgba(255,255,255,0.9)",
-              border: "1px solid rgba(108,92,231,0.2)",
-              cursor: "pointer",
-              fontSize: 16,
-              color: "#1B1638",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              width: 34, height: 34, borderRadius: 12, background: "rgba(255,255,255,0.9)",
+              border: "1px solid rgba(108,92,231,0.2)", cursor: "pointer", fontSize: 16,
+              color: "#1B1638", display: "flex", alignItems: "center", justifyContent: "center",
             }}
           >
             ✕
@@ -205,13 +149,7 @@ function BottomSheet({
         </div>
       )}
 
-      <div
-        style={{
-          flex: 1,
-          overflowY: "auto",
-          padding: "14px 16px calc(40px + env(safe-area-inset-bottom, 16px))",
-        }}
-      >
+      <div style={{ flex: 1, overflowY: "auto", padding: "14px 16px calc(40px + env(safe-area-inset-bottom, 16px))" }}>
         {children}
       </div>
     </div>
@@ -220,16 +158,8 @@ function BottomSheet({
 
 /* ================= MAIN PROFILE PAGE ================= */
 export default function ProfilePage({
-  user,
-  onUpdate,
-  onLogout,
-  onEditProfile,
-  onMessage,
-  onRecharge,
-  onAdminRecharge,
-  onOpenSubPage,
-  onCloseSubPage,
-  onTaskAction,
+  user, onUpdate, onLogout, onEditProfile, onMessage, onRecharge,
+  onAdminRecharge, onOpenSubPage, onCloseSubPage, onTaskAction,
 }: Props) {
   const [showTasksPanel, setShowTasksPanel] = useState(false);
   const [showStorePage, setShowStorePage] = useState(false);
@@ -292,24 +222,11 @@ export default function ProfilePage({
   const isAdmin = isSuperAdmin(user);
 
   const anySheetOpen =
-    showSettings ||
-    showStorePage ||
-    showTasksPanel ||
-    showAchievements ||
-    showPrivacyPolicy ||
-    showBlocked ||
-    showFriendRequests ||
-    showFriendsList ||
-    showFollowersList ||
-    showFollowingList ||
-    showReport ||
-    showSearch ||
-    showFeedback ||
-    showHelp ||
-    showBackpack ||
-    showAdminPanel ||
-    showOfficialRules ||
-    !!viewingProfile;
+    showSettings || showStorePage || showTasksPanel || showAchievements ||
+    showPrivacyPolicy || showBlocked || showFriendRequests || showFriendsList ||
+    showFollowersList || showFollowingList || showReport || showSearch ||
+    showFeedback || showHelp || showBackpack || showAdminPanel ||
+    showOfficialRules || !!viewingProfile;
 
   useEffect(() => {
     if (anySheetOpen) onOpenSubPage?.("profile-sheet");
@@ -350,9 +267,7 @@ export default function ProfilePage({
 
   const loadFriends = async () => {
     const ids = safeList((user as any).friendsList || (user as any).friends).slice(0, 50);
-    const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(
-      Boolean
-    ) as UserProfile[];
+    const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(Boolean) as UserProfile[];
     setFriendProfiles(profiles);
   };
 
@@ -360,12 +275,8 @@ export default function ProfilePage({
     setFollowerLoading(true);
     try {
       const fresh = await getUser(user.uid);
-      const ids = safeList(
-        (fresh as any)?.followersList || (fresh as any)?.followers
-      ).slice(0, 50);
-      const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(
-        Boolean
-      ) as UserProfile[];
+      const ids = safeList((fresh as any)?.followersList || (fresh as any)?.followers).slice(0, 50);
+      const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(Boolean) as UserProfile[];
       setFollowerProfiles(profiles);
     } catch {
       showToast("Failed to load followers", "error");
@@ -378,12 +289,8 @@ export default function ProfilePage({
     setFollowingLoading(true);
     try {
       const fresh = await getUser(user.uid);
-      const ids = safeList(
-        (fresh as any)?.followingList || (fresh as any)?.following
-      ).slice(0, 50);
-      const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(
-        Boolean
-      ) as UserProfile[];
+      const ids = safeList((fresh as any)?.followingList || (fresh as any)?.following).slice(0, 50);
+      const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(Boolean) as UserProfile[];
       setFollowingProfiles(profiles);
     } catch {
       showToast("Failed to load following", "error");
@@ -394,9 +301,7 @@ export default function ProfilePage({
 
   const loadBlocked = async () => {
     const ids = safeList((user as any).blockedList).slice(0, 50);
-    const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(
-      Boolean
-    ) as UserProfile[];
+    const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(Boolean) as UserProfile[];
     setBlockedProfiles(profiles);
   };
 
@@ -504,22 +409,13 @@ export default function ProfilePage({
 
   const handleMenu = (action: string) => {
     if (action === "edit") onEditProfile();
-    if (action === "wallet") {
-      onRecharge?.();
-      return;
-    }
+    if (action === "wallet") { onRecharge?.(); return; }
     if (action === "achievements") setShowAchievements(true);
     if (action === "daily") setShowTasksPanel(true);
     if (action === "privacyPolicy") setShowPrivacyPolicy(true);
-    if (action === "blocked") {
-      setShowBlocked(true);
-      loadBlocked();
-    }
+    if (action === "blocked") { setShowBlocked(true); loadBlocked(); }
     if (action === "friendRequests") setShowFriendRequests(true);
-    if (action === "friendsList") {
-      setShowFriendsList(true);
-      loadFriends();
-    }
+    if (action === "friendsList") { setShowFriendsList(true); loadFriends(); }
     if (action === "store") setShowStorePage(true);
     if (action === "backpack") setShowBackpack(true);
     if (action === "report") setShowReport(true);
@@ -540,9 +436,7 @@ export default function ProfilePage({
     { label: "Daily Tasks", icon: Gift, tone: "rose", action: () => setShowTasksPanel(true) },
     { label: "Achievements", icon: Trophy, tone: "cream", action: () => setShowAchievements(true) },
     { label: "Help", icon: HelpCircle, tone: "peach", action: () => setShowHelp(true) },
-    ...(isAdmin
-      ? [{ label: "Admin", icon: Shield, tone: "pink", action: () => setShowAdminPanel(true) }]
-      : []),
+    ...(isAdmin ? [{ label: "Admin", icon: Shield, tone: "pink", action: () => setShowAdminPanel(true) }] : []),
   ];
 
   if (showStorePage) {
@@ -560,13 +454,9 @@ export default function ProfilePage({
   const profileAge = getProfileAge(safeStr((user as any).birthday));
 
   const avatarIsImage =
-    userAvatarStr.startsWith("http") ||
-    userAvatarStr.startsWith("data:") ||
-    userAvatarStr.startsWith("/");
+    userAvatarStr.startsWith("http") || userAvatarStr.startsWith("data:") || userAvatarStr.startsWith("/");
 
-  const friendCount = safeCount(
-    (user as any).friendsCount ?? (user as any).friends ?? (user as any).friendsList
-  );
+  const friendCount = safeCount((user as any).friendsCount ?? (user as any).friends ?? (user as any).friendsList);
   const followingCount = safeCount((user as any).following ?? (user as any).followingList);
   const followersCount = safeCount((user as any).followers ?? (user as any).followersList);
   const visitorsCount = safeCount((user as any).visitors ?? (user as any).visitorsCount);
@@ -580,18 +470,11 @@ export default function ProfilePage({
         color: "#1B1638",
       }}
     >
-      {/* HEADER: Only top-right settings button (no GALAXY RIDER / My Profile text) */}
-      <header
-        className="profile-header"
-        style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}
-      >
+      {/* HEADER */}
+      <header className="profile-header" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
         <button
-          className="profile-header-action"
-          aria-label="Open settings"
-          onClick={() => {
-            openSubPage("settings");
-            setShowSettings(true);
-          }}
+          className="profile-header-action" aria-label="Open settings"
+          onClick={() => { openSubPage("settings"); setShowSettings(true); }}
         >
           <Settings size={19} strokeWidth={2.2} />
         </button>
@@ -600,10 +483,7 @@ export default function ProfilePage({
       {/* IDENTITY */}
       <section className="profile-identity-card" aria-label="Profile identity">
         <div
-          className="profile-avatar-shell"
-          onClick={onEditProfile}
-          role="button"
-          tabIndex={0}
+          className="profile-avatar-shell" onClick={onEditProfile} role="button" tabIndex={0}
           onKeyDown={(event) => event.key === "Enter" && onEditProfile()}
         >
           <div className="profile-avatar-ring">
@@ -634,6 +514,12 @@ export default function ProfilePage({
 
         <div className="profile-identity-copy">
           <h2>{userName}</h2>
+
+          {/* ✅ Level Badge Nameplate */}
+          <div style={{ marginTop: 6, marginBottom: 4 }}>
+            <LevelNameplate level={userLevel} width={190} />
+          </div>
+
           <div className="profile-meta-row">
             <span className="profile-gender-badge">
               {userGender === "Female" ? "♀" : userGender === "Male" ? "♂" : "•"} {userGender}
@@ -660,30 +546,9 @@ export default function ProfilePage({
       {/* STATS */}
       <section className="profile-card profile-stats-card" aria-label="Profile statistics">
         {[
-          {
-            label: "Friend",
-            value: friendCount,
-            action: () => {
-              setShowFriendsList(true);
-              loadFriends();
-            },
-          },
-          {
-            label: "Follow",
-            value: followingCount,
-            action: () => {
-              setShowFollowingList(true);
-              loadFollowing();
-            },
-          },
-          {
-            label: "Followers",
-            value: followersCount,
-            action: () => {
-              setShowFollowersList(true);
-              loadFollowers();
-            },
-          },
+          { label: "Friend", value: friendCount, action: () => { setShowFriendsList(true); loadFriends(); } },
+          { label: "Follow", value: followingCount, action: () => { setShowFollowingList(true); loadFollowing(); } },
+          { label: "Followers", value: followersCount, action: () => { setShowFollowersList(true); loadFollowers(); } },
           { label: "Visitors", value: visitorsCount },
         ].map((stat) => (
           <button key={stat.label} className="profile-stat" onClick={stat.action}>
@@ -709,7 +574,7 @@ export default function ProfilePage({
         </span>
       </button>
 
-      {/* UNIFIED QUICK ACTIONS (No heading) */}
+      {/* UNIFIED QUICK ACTIONS */}
       <section className="profile-card profile-section-card">
         <div className="profile-quick-grid">
           {QUICK_ACTIONS.map(({ label, icon: Icon, tone, action }) => (
@@ -727,33 +592,19 @@ export default function ProfilePage({
 
       {showSettings && (
         <SettingsPage
-          user={user}
-          isAdmin={isAdmin}
-          friendRequestsCount={friendRequests.length}
-          onMenuAction={handleMenu}
-          onOpenSubPage={openSubPage}
-          onCloseSubPage={closeSubPage}
-          onLogout={handleLogout}
-          onAdminRecharge={onAdminRecharge}
-          onClose={() => {
-            closeSubPage();
-            setShowSettings(false);
-          }}
+          user={user} isAdmin={isAdmin} friendRequestsCount={friendRequests.length}
+          onMenuAction={handleMenu} onOpenSubPage={openSubPage} onCloseSubPage={closeSubPage}
+          onLogout={handleLogout} onAdminRecharge={onAdminRecharge}
+          onClose={() => { closeSubPage(); setShowSettings(false); }}
         />
       )}
 
-      {showAchievements && (
-        <AchievementsPage user={user} onClose={() => setShowAchievements(false)} />
-      )}
-
-      {showPrivacyPolicy && (
-        <PrivacyPolicyPage onClose={() => setShowPrivacyPolicy(false)} />
-      )}
+      {showAchievements && <AchievementsPage user={user} onClose={() => setShowAchievements(false)} />}
+      {showPrivacyPolicy && <PrivacyPolicyPage onClose={() => setShowPrivacyPolicy(false)} />}
 
       {showTasksPanel && (
         <TasksPanel
-          user={user}
-          onTaskAction={onTaskAction}
+          user={user} onTaskAction={onTaskAction}
           onClose={() => setShowTasksPanel(false)}
           onUpdate={(updated) => onUpdate(updated as typeof user)}
         />
@@ -761,28 +612,20 @@ export default function ProfilePage({
 
       {showBackpack && (
         <BackpackPage
-          user={user}
-          onUpdate={onUpdate}
-          showToast={showToast}
+          user={user} onUpdate={onUpdate} showToast={showToast}
           onClose={() => setShowBackpack(false)}
-          onVisitStore={() => {
-            setShowBackpack(false);
-            setShowStorePage(true);
-          }}
+          onVisitStore={() => { setShowBackpack(false); setShowStorePage(true); }}
         />
       )}
 
       {showReport && <ReportPage user={user} onClose={() => setShowReport(false)} />}
-
       {showFeedback && <FeedbackPage user={user} onClose={() => setShowFeedback(false)} />}
 
       {/* Friend Requests */}
       {showFriendRequests && (
         <BottomSheet title="🤝 Friend Requests" onClose={() => setShowFriendRequests(false)}>
           {friendRequests.length === 0 ? (
-            <p style={{ textAlign: "center", color: "rgba(27,22,56,0.5)", padding: 32 }}>
-              No pending requests
-            </p>
+            <p style={{ textAlign: "center", color: "rgba(27,22,56,0.5)", padding: 32 }}>No pending requests</p>
           ) : (
             friendRequests.map((req) => {
               const fromAvatar = safeStr(req.fromAvatar);
@@ -792,15 +635,9 @@ export default function ProfilePage({
                   <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
                     <div
                       style={{
-                        width: 48,
-                        height: 48,
-                        borderRadius: 24,
-                        background: "rgba(108,92,231,0.14)",
-                        border: "2px solid rgba(108,92,231,0.3)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        overflow: "hidden",
+                        width: 48, height: 48, borderRadius: 24, background: "rgba(108,92,231,0.14)",
+                        border: "2px solid rgba(108,92,231,0.3)", display: "flex", alignItems: "center",
+                        justifyContent: "center", overflow: "hidden",
                       }}
                     >
                       {fromAvatar.startsWith("http") ? (
@@ -810,7 +647,10 @@ export default function ProfilePage({
                       )}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ fontSize: 15, fontWeight: 800, margin: 0 }}>{fromName}</p>
+                      <p style={{ fontSize: 15, fontWeight: 800, margin: 0, display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>{fromName}</span>
+                        <LevelBadgeMini level={safeNum((req as any).fromLevel || (req as any).level, 1)} size={16} />
+                      </p>
                       <p style={{ fontSize: 10, color: "rgba(27,22,56,0.55)", marginTop: 2 }}>
                         {new Date(req.timestamp).toLocaleDateString()} · wants to be friends
                       </p>
@@ -819,49 +659,19 @@ export default function ProfilePage({
                   <div style={{ display: "flex", gap: 8 }}>
                     <button
                       onClick={() => handleFriendResponse(req.id, true)}
-                      style={{
-                        flex: 1,
-                        padding: "10px 0",
-                        borderRadius: 12,
-                        border: "none",
-                        background: "rgba(0,200,100,0.15)",
-                        color: "#059669",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                      }}
+                      style={{ flex: 1, padding: "10px 0", borderRadius: 12, border: "none", background: "rgba(0,200,100,0.15)", color: "#059669", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
                     >
                       ✔ Accept
                     </button>
                     <button
                       onClick={() => handleFriendResponse(req.id, false)}
-                      style={{
-                        flex: 1,
-                        padding: "10px 0",
-                        borderRadius: 12,
-                        border: "none",
-                        background: "rgba(255,82,82,0.12)",
-                        color: "#dc2626",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                      }}
+                      style={{ flex: 1, padding: "10px 0", borderRadius: 12, border: "none", background: "rgba(255,82,82,0.12)", color: "#dc2626", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
                     >
                       ✕ Decline
                     </button>
                     <button
                       onClick={() => handleFriendBlock(req)}
-                      style={{
-                        flex: 1,
-                        padding: "10px 0",
-                        borderRadius: 12,
-                        border: "none",
-                        background: "rgba(27,22,56,0.08)",
-                        color: "rgba(27,22,56,0.7)",
-                        fontSize: 13,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                      }}
+                      style={{ flex: 1, padding: "10px 0", borderRadius: 12, border: "none", background: "rgba(27,22,56,0.08)", color: "rgba(27,22,56,0.7)", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
                     >
                       🚫 Block
                     </button>
@@ -877,75 +687,40 @@ export default function ProfilePage({
       {(showFriendsList || showFollowersList || showFollowingList || showBlocked || showSearch) && (
         <BottomSheet
           title={
-            showFriendsList
-              ? `👥 Friends (${friendCount})`
-              : showFollowersList
-              ? `👥 Followers (${followersCount})`
-              : showFollowingList
-              ? `👥 Following (${followingCount})`
-              : showBlocked
-              ? "🚫 Blocked Users"
+            showFriendsList ? `👥 Friends (${friendCount})`
+              : showFollowersList ? `👥 Followers (${followersCount})`
+              : showFollowingList ? `👥 Following (${followingCount})`
+              : showBlocked ? "🚫 Blocked Users"
               : "🔍 Find Users"
           }
           onClose={() => {
-            setShowFriendsList(false);
-            setShowFollowersList(false);
-            setShowFollowingList(false);
-            setShowBlocked(false);
-            setShowSearch(false);
-            setSearchResults([]);
-            setSearchQuery("");
+            setShowFriendsList(false); setShowFollowersList(false); setShowFollowingList(false);
+            setShowBlocked(false); setShowSearch(false); setSearchResults([]); setSearchQuery("");
           }}
         >
           {showSearch && (
             <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
               <input
-                className="input-field"
-                placeholder="Search by name..."
-                value={searchQuery}
+                className="input-field" placeholder="Search by name..." value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSearch()}
                 style={{ flex: 1, minWidth: 0, borderRadius: 14, padding: "12px 14px" }}
               />
-              <button
-                className="btn btn-primary btn-sm"
-                style={{ flexShrink: 0 }}
-                onClick={handleSearch}
-              >
-                🔍
-              </button>
+              <button className="btn btn-primary btn-sm" style={{ flexShrink: 0 }} onClick={handleSearch}>🔍</button>
             </div>
           )}
 
           {(() => {
-            const list = showFriendsList
-              ? friendProfiles
-              : showFollowersList
-              ? followerProfiles
-              : showFollowingList
-              ? followingProfiles
-              : showBlocked
-              ? blockedProfiles
+            const list = showFriendsList ? friendProfiles
+              : showFollowersList ? followerProfiles
+              : showFollowingList ? followingProfiles
+              : showBlocked ? blockedProfiles
               : searchResults;
 
-            const loading =
-              (showFollowersList && followerLoading) || (showFollowingList && followingLoading);
+            const loading = (showFollowersList && followerLoading) || (showFollowingList && followingLoading);
 
-            if (loading) {
-              return (
-                <p style={{ textAlign: "center", color: "rgba(27,22,56,0.55)", padding: 24 }}>
-                  Loading...
-                </p>
-              );
-            }
-
-            if (!list.length) {
-              return (
-                <p style={{ textAlign: "center", color: "rgba(27,22,56,0.5)", padding: 32 }}>
-                  No users found
-                </p>
-              );
-            }
+            if (loading) return <p style={{ textAlign: "center", color: "rgba(27,22,56,0.55)", padding: 24 }}>Loading...</p>;
+            if (!list.length) return <p style={{ textAlign: "center", color: "rgba(27,22,56,0.5)", padding: 32 }}>No users found</p>;
 
             return list.map((fp) => {
               const av = safeStr(fp.avatar);
@@ -954,34 +729,17 @@ export default function ProfilePage({
               return (
                 <div
                   key={fp.uid}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "12px 0",
-                    borderBottom: "1px solid rgba(27,22,56,0.08)",
-                  }}
+                  style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0", borderBottom: "1px solid rgba(27,22,56,0.08)" }}
                 >
                   <div
                     onClick={() => {
-                      setViewingProfile(fp);
-                      setShowFriendsList(false);
-                      setShowFollowersList(false);
-                      setShowFollowingList(false);
-                      setShowSearch(false);
+                      setViewingProfile(fp); setShowFriendsList(false);
+                      setShowFollowersList(false); setShowFollowingList(false); setShowSearch(false);
                     }}
                     style={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: 21,
-                      background: "rgba(108,92,231,0.14)",
-                      border: "2px solid rgba(108,92,231,0.25)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      overflow: "hidden",
-                      flexShrink: 0,
-                      cursor: "pointer",
+                      width: 42, height: 42, borderRadius: 21, background: "rgba(108,92,231,0.14)",
+                      border: "2px solid rgba(108,92,231,0.25)", display: "flex", alignItems: "center",
+                      justifyContent: "center", overflow: "hidden", flexShrink: 0, cursor: "pointer",
                     }}
                   >
                     {isImg ? (
@@ -991,75 +749,43 @@ export default function ProfilePage({
                     )}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <p
-                      style={{
-                        fontSize: 14,
-                        fontWeight: 700,
-                        margin: 0,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {nm}
+                    <p style={{ fontSize: 14, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nm}</span>
+                      {/* ✅ Mini Level Badge */}
+                      <LevelBadgeMini level={safeNum((fp as any).level, 1)} size={16} />
                     </p>
-                    <p
-                      style={{
-                        fontSize: 10,
-                        color: fp.online ? "#059669" : "rgba(27,22,56,0.5)",
-                        marginTop: 2,
-                      }}
-                    >
+                    <p style={{ fontSize: 10, color: fp.online ? "#059669" : "rgba(27,22,56,0.5)", marginTop: 2 }}>
                       {fp.online ? "Online" : "Offline"}
                     </p>
                   </div>
 
                   {showBlocked ? (
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      style={{ fontSize: 10, padding: "5px 10px" }}
-                      onClick={() => handleUnblock(fp.uid)}
-                    >
+                    <button className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: "5px 10px" }} onClick={() => handleUnblock(fp.uid)}>
                       Unblock
                     </button>
                   ) : (
                     <>
                       <button
-                        className="btn btn-primary btn-sm"
-                        style={{ fontSize: 10, padding: "5px 10px", borderRadius: 10 }}
+                        className="btn btn-primary btn-sm" style={{ fontSize: 10, padding: "5px 10px", borderRadius: 10 }}
                         onClick={async () => {
                           await getOrCreateConversation(user.uid, fp.uid);
-                          setShowFriendsList(false);
-                          setShowFollowersList(false);
-                          setShowFollowingList(false);
-                          setShowSearch(false);
-                          setViewingProfile(null);
-                          onMessage?.(fp.uid);
+                          setShowFriendsList(false); setShowFollowersList(false);
+                          setShowFollowingList(false); setShowSearch(false);
+                          setViewingProfile(null); onMessage?.(fp.uid);
                         }}
                       >
                         💬 Chat
                       </button>
                       {showFriendsList && (
-                        <button
-                          className="btn btn-ghost btn-sm"
-                          style={{ fontSize: 10, padding: "5px 10px" }}
-                          onClick={() => handleRemoveFriend(fp.uid)}
-                        >
+                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: "5px 10px" }} onClick={() => handleRemoveFriend(fp.uid)}>
                           Remove
                         </button>
                       )}
-                      {showSearch &&
-                        !safeList((user as any).friendsList || (user as any).friends).includes(
-                          fp.uid
-                        ) && (
-                          <button
-                            className="btn btn-primary btn-sm"
-                            style={{ fontSize: 10, padding: "5px 10px" }}
-                            onClick={() => handleAddFriend(fp)}
-                          >
-                            Add
-                          </button>
-                        )}
+                      {showSearch && !safeList((user as any).friendsList || (user as any).friends).includes(fp.uid) && (
+                        <button className="btn btn-primary btn-sm" style={{ fontSize: 10, padding: "5px 10px" }} onClick={() => handleAddFriend(fp)}>
+                          Add
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
@@ -1073,10 +799,7 @@ export default function ProfilePage({
       {showHelp && (
         <BottomSheet
           title={showHelpArticle ? "Help Article" : "❓ Help Center"}
-          onClose={() => {
-            setShowHelp(false);
-            setShowHelpArticle(null);
-          }}
+          onClose={() => { setShowHelp(false); setShowHelpArticle(null); }}
         >
           {showHelpArticle ? (
             (() => {
@@ -1086,14 +809,7 @@ export default function ProfilePage({
                 <div>
                   <button
                     onClick={() => setShowHelpArticle(null)}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "#6C5CE7",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      marginBottom: 12,
-                    }}
+                    style={{ background: "none", border: "none", color: "#6C5CE7", fontWeight: 700, cursor: "pointer", marginBottom: 12 }}
                   >
                     ‹ Back
                   </button>
@@ -1101,9 +817,7 @@ export default function ProfilePage({
                     <span style={{ fontSize: 28 }}>{article.icon}</span>
                     <h3 style={{ fontSize: 17, fontWeight: 800, margin: 0 }}>{article.title}</h3>
                   </div>
-                  <p style={{ fontSize: 14, color: "rgba(27,22,56,0.78)", lineHeight: 1.7 }}>
-                    {article.content}
-                  </p>
+                  <p style={{ fontSize: 14, color: "rgba(27,22,56,0.78)", lineHeight: 1.7 }}>{article.content}</p>
                 </div>
               );
             })()
@@ -1111,20 +825,11 @@ export default function ProfilePage({
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {HELP_ARTICLES.map((article) => (
                 <button
-                  key={article.id}
-                  onClick={() => setShowHelpArticle(article.id)}
+                  key={article.id} onClick={() => setShowHelpArticle(article.id)}
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "14px 12px",
-                    background: "rgba(255,255,255,0.85)",
-                    border: "1px solid rgba(255,255,255,0.95)",
-                    borderRadius: 14,
-                    cursor: "pointer",
-                    textAlign: "left",
-                    color: "#1B1638",
-                    fontWeight: 600,
+                    display: "flex", alignItems: "center", gap: 12, padding: "14px 12px",
+                    background: "rgba(255,255,255,0.85)", border: "1px solid rgba(255,255,255,0.95)",
+                    borderRadius: 14, cursor: "pointer", textAlign: "left", color: "#1B1638", fontWeight: 600,
                   }}
                 >
                   <span style={{ fontSize: 20 }}>{article.icon}</span>
@@ -1132,14 +837,7 @@ export default function ProfilePage({
                   <span style={{ color: "rgba(27,22,56,0.45)" }}>›</span>
                 </button>
               ))}
-              <button
-                className="btn btn-primary"
-                style={{ marginTop: 12 }}
-                onClick={() => {
-                  setShowHelp(false);
-                  setShowFeedback(true);
-                }}
-              >
+              <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => { setShowHelp(false); setShowFeedback(true); }}>
                 💬 Send Feedback
               </button>
             </div>
@@ -1147,15 +845,9 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* Viewing Other Profile + Moderation Restored */}
+      {/* Viewing Other Profile + Moderation + Level Badges */}
       {viewingProfile && (
-        <BottomSheet
-          title="Profile"
-          onClose={() => {
-            setViewingProfile(null);
-            setShowBanMenu(false);
-          }}
-        >
+        <BottomSheet title="Profile" onClose={() => { setViewingProfile(null); setShowBanMenu(false); }}>
           {(() => {
             const vp = viewingProfile;
             const vpName = safeStr(vp.name, "User");
@@ -1164,25 +856,16 @@ export default function ProfilePage({
             const vpLevel = safeNum(vp.level, 1);
             const vpFollowers = safeCount((vp as any).followers);
             const vpFollowing = safeCount((vp as any).following);
-            const vpIsFollowing = safeList(
-              (user as any).followingList || (user as any).following
-            ).includes(vp.uid);
+            const vpIsFollowing = safeList((user as any).followingList || (user as any).following).includes(vp.uid);
 
             return (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
                 <div style={{ position: "relative" }}>
                   <div
                     style={{
-                      width: 84,
-                      height: 84,
-                      borderRadius: 42,
-                      background: "rgba(108,92,231,0.14)",
-                      border: "3px solid rgba(108,92,231,0.3)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      overflow: "hidden",
-                      fontSize: 36,
+                      width: 84, height: 84, borderRadius: 42, background: "rgba(108,92,231,0.14)",
+                      border: "3px solid rgba(108,92,231,0.3)", display: "flex", alignItems: "center",
+                      justifyContent: "center", overflow: "hidden", fontSize: 36,
                     }}
                   >
                     {vpIsImg ? (
@@ -1191,10 +874,29 @@ export default function ProfilePage({
                       vpAvatar || "👤"
                     )}
                   </div>
+
+                  {/* ✅ Mini Level Badge on Avatar Corner */}
+                  <div
+                    style={{
+                      position: "absolute", bottom: -4, left: -4, zIndex: 10,
+                      background: "rgba(255,255,255,0.95)", borderRadius: 12,
+                      padding: 2, boxShadow: "0 2px 8px rgba(0,0,0,0.22)",
+                    }}
+                  >
+                    <LevelBadgeMini level={vpLevel} size={22} />
+                  </div>
+
                   {vp.globalRole === "official" && !isSuperAdmin(vp) && <OfficialBadge size="sm" />}
                 </div>
+
                 <div style={{ textAlign: "center" }}>
                   <p style={{ fontSize: 18, fontWeight: 900, margin: 0 }}>{vpName}</p>
+
+                  {/* ✅ Level Nameplate */}
+                  <div style={{ display: "flex", justifyContent: "center", marginTop: 6 }}>
+                    <LevelNameplate level={vpLevel} width={180} />
+                  </div>
+
                   <p style={{ fontSize: 11, color: "rgba(27,22,56,0.6)", marginTop: 4 }}>
                     Level {vpLevel} · {vpFollowers} Followers · {vpFollowing} Following
                   </p>
@@ -1202,26 +904,19 @@ export default function ProfilePage({
 
                 <div style={{ display: "flex", gap: 10, width: "100%" }}>
                   <button
-                    className="btn btn-primary"
-                    style={{ flex: 1, borderRadius: 14 }}
+                    className="btn btn-primary" style={{ flex: 1, borderRadius: 14 }}
                     onClick={async () => {
                       await getOrCreateConversation(user.uid, vp.uid);
-                      setViewingProfile(null);
-                      onMessage?.(vp.uid);
+                      setViewingProfile(null); onMessage?.(vp.uid);
                     }}
                   >
                     💬 Message
                   </button>
                   <button
-                    className="btn btn-ghost"
-                    style={{ flex: 1, borderRadius: 14 }}
+                    className="btn btn-ghost" style={{ flex: 1, borderRadius: 14 }}
                     onClick={async () => {
-                      if (vpIsFollowing) {
-                        showToast("Already following", "info");
-                      } else {
-                        await followUser(user.uid, vp.uid);
-                        showToast("Followed!", "success");
-                      }
+                      if (vpIsFollowing) showToast("Already following", "info");
+                      else { await followUser(user.uid, vp.uid); showToast("Followed!", "success"); }
                     }}
                   >
                     {vpIsFollowing ? "✅ Following" : "➕ Follow"}
@@ -1231,9 +926,7 @@ export default function ProfilePage({
                 {isAdmin && !isSuperAdmin(vp) && (
                   <div style={{ display: "flex", gap: 8, width: "100%" }}>
                     <button
-                      disabled={modLoading}
-                      className="btn btn-ghost btn-sm"
-                      style={{ flex: 1, color: "#dc2626" }}
+                      disabled={modLoading} className="btn btn-ghost btn-sm" style={{ flex: 1, color: "#dc2626" }}
                       onClick={async () => {
                         if (!confirm(`Delete ${vpName}'s profile picture?`)) return;
                         setModLoading(true);
@@ -1242,18 +935,14 @@ export default function ProfilePage({
                           const refreshed = await getUser(vp.uid);
                           if (refreshed) setViewingProfile(refreshed);
                           showToast("Profile picture deleted", "success");
-                        } catch {
-                          showToast("Failed to delete DP", "error");
-                        }
+                        } catch { showToast("Failed to delete DP", "error"); }
                         setModLoading(false);
                       }}
                     >
                       🗑️ Delete DP
                     </button>
                     <button
-                      disabled={modLoading}
-                      className="btn btn-ghost btn-sm"
-                      style={{ flex: 1, color: "#d97706" }}
+                      disabled={modLoading} className="btn btn-ghost btn-sm" style={{ flex: 1, color: "#d97706" }}
                       onClick={async () => {
                         if (!confirm(`Reset ${vpName}'s name?`)) return;
                         setModLoading(true);
@@ -1262,9 +951,7 @@ export default function ProfilePage({
                           const refreshed = await getUser(vp.uid);
                           if (refreshed) setViewingProfile(refreshed);
                           showToast("Name reset", "success");
-                        } catch {
-                          showToast("Failed to reset name", "error");
-                        }
+                        } catch { showToast("Failed to reset name", "error"); }
                         setModLoading(false);
                       }}
                     >
@@ -1277,14 +964,9 @@ export default function ProfilePage({
                   <button
                     onClick={() => setShowBanMenu(!showBanMenu)}
                     style={{
-                      width: "100%",
-                      padding: "12px 0",
-                      borderRadius: 14,
-                      background: "rgba(255,255,255,0.85)",
-                      border: "1px solid rgba(255,60,60,0.25)",
-                      color: "#dc2626",
-                      fontWeight: 700,
-                      cursor: "pointer",
+                      width: "100%", padding: "12px 0", borderRadius: 14,
+                      background: "rgba(255,255,255,0.85)", border: "1px solid rgba(255,60,60,0.25)",
+                      color: "#dc2626", fontWeight: 700, cursor: "pointer",
                     }}
                   >
                     🛡️ Manage User {showBanMenu ? "▲" : "▼"}
@@ -1294,30 +976,22 @@ export default function ProfilePage({
                 {showBanMenu && isAdmin && !isSuperAdmin(vp) && (
                   <div
                     style={{
-                      width: "100%",
-                      background: "rgba(255,255,255,0.85)",
-                      border: "1px solid rgba(255,60,60,0.2)",
-                      borderRadius: 16,
-                      padding: 12,
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 6,
+                      width: "100%", background: "rgba(255,255,255,0.85)",
+                      border: "1px solid rgba(255,60,60,0.2)", borderRadius: 16,
+                      padding: 12, display: "flex", flexDirection: "column", gap: 6,
                     }}
                   >
                     <p style={{ fontSize: 11, color: "#b91c1c", textAlign: "center", marginBottom: 4 }}>
                       {isUserBanned(vp) ? "🔴 Currently BANNED" : "🟢 Active"}
                     </p>
-                    {(
-                      [
-                        { key: "4h", label: "4 Hours Ban", icon: "⏰" },
-                        { key: "24h", label: "24 Hours Ban", icon: "📅" },
-                        { key: "7d", label: "7 Days Ban", icon: "📆" },
-                        { key: "permanent", label: "Permanent Ban", icon: "🚫" },
-                      ] as const
-                    ).map((b) => (
+                    {([
+                      { key: "4h", label: "4 Hours Ban", icon: "⏰" },
+                      { key: "24h", label: "24 Hours Ban", icon: "📅" },
+                      { key: "7d", label: "7 Days Ban", icon: "📆" },
+                      { key: "permanent", label: "Permanent Ban", icon: "🚫" },
+                    ] as const).map((b) => (
                       <button
-                        key={b.key}
-                        disabled={banLoading}
+                        key={b.key} disabled={banLoading}
                         onClick={async () => {
                           if (!confirm(`Apply "${b.label}" to ${vpName}?`)) return;
                           setBanLoading(true);
@@ -1326,24 +1000,15 @@ export default function ProfilePage({
                             const refreshed = await getUser(vp.uid);
                             if (refreshed) setViewingProfile(refreshed);
                             showToast(`${vpName} banned (${b.label})`, "success");
-                          } catch {
-                            showToast("Ban failed", "error");
-                          }
+                          } catch { showToast("Ban failed", "error"); }
                           setBanLoading(false);
                         }}
                         style={{
-                          padding: "11px 14px",
-                          borderRadius: 12,
-                          background: "rgba(255,40,40,0.1)",
+                          padding: "11px 14px", borderRadius: 12, background: "rgba(255,40,40,0.1)",
                           border: "1px solid rgba(255,60,60,0.2)",
                           color: b.key === "permanent" ? "#b91c1c" : "#dc2626",
-                          fontWeight: b.key === "permanent" ? 800 : 600,
-                          fontSize: 13,
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 10,
-                          textAlign: "left",
+                          fontWeight: b.key === "permanent" ? 800 : 600, fontSize: 13,
+                          cursor: "pointer", display: "flex", alignItems: "center", gap: 10, textAlign: "left",
                         }}
                       >
                         <span style={{ fontSize: 18 }}>{b.icon}</span>
@@ -1360,23 +1025,15 @@ export default function ProfilePage({
                           const refreshed = await getUser(vp.uid);
                           if (refreshed) setViewingProfile(refreshed);
                           showToast(`${vpName} unbanned`, "success");
-                        } catch {
-                          showToast("Unban failed", "error");
-                        }
+                        } catch { showToast("Unban failed", "error"); }
                         setBanLoading(false);
                       }}
                       style={{
-                        padding: "11px 14px",
-                        borderRadius: 12,
-                        background: "rgba(0,200,100,0.12)",
+                        padding: "11px 14px", borderRadius: 12, background: "rgba(0,200,100,0.12)",
                         border: "1px solid rgba(0,200,100,0.25)",
                         color: isUserBanned(vp) ? "#059669" : "rgba(5,150,105,0.4)",
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: isUserBanned(vp) ? "pointer" : "default",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
+                        fontWeight: 700, fontSize: 13, cursor: isUserBanned(vp) ? "pointer" : "default",
+                        display: "flex", alignItems: "center", gap: 10,
                         opacity: banLoading || !isUserBanned(vp) ? 0.4 : 1,
                       }}
                     >
@@ -1397,62 +1054,37 @@ export default function ProfilePage({
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {/* 1. OFFICIAL PROMOTER */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#6C5CE7", marginBottom: 10 }}>
-                👑 Official Promoter
-              </h3>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#6C5CE7", marginBottom: 10 }}>👑 Official Promoter</h3>
               <div style={{ display: "flex", gap: 8, width: "100%" }}>
                 <input
                   value={adminPromoteId}
-                  onChange={(e) => {
-                    setAdminPromoteId(e.target.value);
-                    setAdminLookupResult(null);
-                  }}
+                  onChange={(e) => { setAdminPromoteId(e.target.value); setAdminLookupResult(null); }}
                   placeholder="Enter User ID..."
                   style={{
-                    flex: 1,
-                    minWidth: 0,
-                    width: "100%",
-                    boxSizing: "border-box",
-                    padding: "10px 12px",
-                    borderRadius: 12,
+                    flex: 1, minWidth: 0, width: "100%", boxSizing: "border-box",
+                    padding: "10px 12px", borderRadius: 12,
                     border: "1px solid rgba(108,92,231,0.25)",
-                    background: "rgba(255,255,255,0.92)",
-                    color: "#1B1638",
-                    fontSize: 13,
-                    outline: "none",
+                    background: "rgba(255,255,255,0.92)", color: "#1B1638",
+                    fontSize: 13, outline: "none",
                   }}
                 />
-                <button
-                  className="btn btn-primary btn-sm"
-                  style={{ flexShrink: 0, padding: "0 14px" }}
-                  onClick={handleAdminLookup}
-                  disabled={adminLoading}
-                >
+                <button className="btn btn-primary btn-sm" style={{ flexShrink: 0, padding: "0 14px" }} onClick={handleAdminLookup} disabled={adminLoading}>
                   {adminLoading ? "..." : "🔍"}
                 </button>
               </div>
 
               {adminLookupResult && (
                 <div style={{ marginTop: 12, textAlign: "center" }}>
-                  <p style={{ fontWeight: 800, margin: "0 0 8px" }}>
-                    {safeStr(adminLookupResult.name, "User")}
+                  <p style={{ fontWeight: 800, margin: "0 0 8px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                    <span>{safeStr(adminLookupResult.name, "User")}</span>
+                    <LevelBadgeMini level={safeNum((adminLookupResult as any).level, 1)} size={16} />
                   </p>
                   {adminLookupResult.globalRole !== "official" ? (
-                    <button
-                      className="btn btn-primary"
-                      style={{ width: "100%" }}
-                      onClick={handlePromoteOfficial}
-                      disabled={adminLoading}
-                    >
+                    <button className="btn btn-primary" style={{ width: "100%" }} onClick={handlePromoteOfficial} disabled={adminLoading}>
                       👑 Promote to Official
                     </button>
                   ) : (
-                    <button
-                      className="btn btn-danger"
-                      style={{ width: "100%" }}
-                      onClick={handleDemoteOfficial}
-                      disabled={adminLoading}
-                    >
+                    <button className="btn btn-danger" style={{ width: "100%" }} onClick={handleDemoteOfficial} disabled={adminLoading}>
                       ❌ Remove Official
                     </button>
                   )}
@@ -1462,67 +1094,33 @@ export default function ProfilePage({
 
             {/* 2. WALLET / COINS EDITOR */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#059669", marginBottom: 10 }}>
-                💰 Wallet Coins Editor
-              </h3>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#059669", marginBottom: 10 }}>💰 Wallet Coins Editor</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <input
-                  value={walletEditId}
-                  onChange={(e) => setWalletEditId(e.target.value)}
+                  value={walletEditId} onChange={(e) => setWalletEditId(e.target.value)}
                   placeholder="User ID / userId..."
-                  style={{
-                    width: "100%",
-                    boxSizing: "border-box",
-                    padding: "10px 12px",
-                    borderRadius: 12,
-                    border: "1px solid rgba(108,92,231,0.25)",
-                    background: "rgba(255,255,255,0.92)",
-                    color: "#1B1638",
-                  }}
+                  style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(108,92,231,0.25)", background: "rgba(255,255,255,0.92)", color: "#1B1638" }}
                 />
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
-                    value={walletNewCoins}
-                    onChange={(e) => setWalletNewCoins(e.target.value)}
-                    placeholder="New Coins"
-                    type="number"
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      boxSizing: "border-box",
-                      padding: "10px 12px",
-                      borderRadius: 12,
-                      border: "1px solid rgba(108,92,231,0.25)",
-                      background: "rgba(255,255,255,0.92)",
-                      color: "#1B1638",
-                    }}
+                    value={walletNewCoins} onChange={(e) => setWalletNewCoins(e.target.value)}
+                    placeholder="New Coins" type="number"
+                    style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(108,92,231,0.25)", background: "rgba(255,255,255,0.92)", color: "#1B1638" }}
                   />
                   <button
-                    className="btn btn-primary btn-sm"
-                    style={{ flexShrink: 0 }}
-                    disabled={walletLoading}
+                    className="btn btn-primary btn-sm" style={{ flexShrink: 0 }} disabled={walletLoading}
                     onClick={async () => {
                       const id = walletEditId.trim();
                       const coins = Number(walletNewCoins);
-                      if (!id || Number.isNaN(coins) || coins < 0) {
-                        showToast("Valid ID aur coins daalo", "warning");
-                        return;
-                      }
+                      if (!id || Number.isNaN(coins) || coins < 0) { showToast("Valid ID aur coins daalo", "warning"); return; }
                       setWalletLoading(true);
                       try {
-                        const found =
-                          (await getUserByUserId(id).catch(() => null)) || (await getUser(id));
-                        if (!found) {
-                          showToast("User not found", "error");
-                          setWalletLoading(false);
-                          return;
-                        }
+                        const found = (await getUserByUserId(id).catch(() => null)) || (await getUser(id));
+                        if (!found) { showToast("User not found", "error"); setWalletLoading(false); return; }
                         await setUserCoins(found.uid, coins);
                         showToast(`${safeStr(found.name, "User")} ke coins set: ${coins}`, "success");
                         setWalletNewCoins("");
-                      } catch {
-                        showToast("Wallet update failed", "error");
-                      }
+                      } catch { showToast("Wallet update failed", "error"); }
                       setWalletLoading(false);
                     }}
                   >
@@ -1534,44 +1132,24 @@ export default function ProfilePage({
 
             {/* 3. GLOBAL ALERT */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#d97706", marginBottom: 10 }}>
-                📢 Global Alert Broadcast
-              </h3>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#d97706", marginBottom: 10 }}>📢 Global Alert Broadcast</h3>
               <div style={{ display: "flex", gap: 8 }}>
                 <input
-                  value={globalAlertText}
-                  onChange={(e) => setGlobalAlertText(e.target.value)}
+                  value={globalAlertText} onChange={(e) => setGlobalAlertText(e.target.value)}
                   placeholder="Announcement message..."
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    boxSizing: "border-box",
-                    padding: "10px 12px",
-                    borderRadius: 12,
-                    border: "1px solid rgba(108,92,231,0.25)",
-                    background: "rgba(255,255,255,0.92)",
-                    color: "#1B1638",
-                  }}
+                  style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(108,92,231,0.25)", background: "rgba(255,255,255,0.92)", color: "#1B1638" }}
                 />
                 <button
-                  className="btn btn-primary btn-sm"
-                  style={{ flexShrink: 0 }}
-                  disabled={alertSending}
+                  className="btn btn-primary btn-sm" style={{ flexShrink: 0 }} disabled={alertSending}
                   onClick={async () => {
                     const msg = globalAlertText.trim();
                     if (!msg) return;
                     setAlertSending(true);
                     try {
-                      await sendGlobalAlert({
-                        message: msg,
-                        createdBy: user.uid,
-                        timestamp: Date.now(),
-                      } as any);
+                      await sendGlobalAlert({ message: msg, createdBy: user.uid, timestamp: Date.now() } as any);
                       setGlobalAlertText("");
                       showToast("Global alert sent! 📢", "success");
-                    } catch {
-                      showToast("Alert failed", "error");
-                    }
+                    } catch { showToast("Alert failed", "error"); }
                     setAlertSending(false);
                   }}
                 >
@@ -1579,15 +1157,10 @@ export default function ProfilePage({
                 </button>
               </div>
               <button
-                className="btn btn-ghost btn-sm"
-                style={{ marginTop: 8, width: "100%" }}
+                className="btn btn-ghost btn-sm" style={{ marginTop: 8, width: "100%" }}
                 onClick={async () => {
-                  try {
-                    await clearGlobalAlerts();
-                    showToast("All global alerts cleared", "info");
-                  } catch {
-                    showToast("Failed to clear", "error");
-                  }
+                  try { await clearGlobalAlerts(); showToast("All global alerts cleared", "info"); }
+                  catch { showToast("Failed to clear", "error"); }
                 }}
               >
                 🧹 Clear All Alerts
@@ -1596,56 +1169,28 @@ export default function ProfilePage({
 
             {/* 4. REPORT QUEUE */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#dc2626", marginBottom: 10 }}>
-                📋 Report Queue
-              </h3>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#dc2626", marginBottom: 10 }}>📋 Report Queue</h3>
               <div style={{ display: "flex", gap: 6, marginBottom: 10, overflowX: "auto" }}>
                 {["pending", "action_taken", "dismissed"].map((s) => (
                   <button
                     key={s}
-                    onClick={() => {
-                      setReportQueueFilter(s);
-                      getReportQueue(s)
-                        .then(setReportQueue)
-                        .catch(() => {});
-                    }}
+                    onClick={() => { setReportQueueFilter(s); getReportQueue(s).then(setReportQueue).catch(() => {}); }}
                     style={{
-                      padding: "6px 12px",
-                      borderRadius: 20,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      border: "none",
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                      background:
-                        reportQueueFilter === s ? "rgba(108,92,231,0.18)" : "rgba(27,22,56,0.06)",
+                      padding: "6px 12px", borderRadius: 20, fontSize: 11, fontWeight: 700,
+                      border: "none", cursor: "pointer", whiteSpace: "nowrap",
+                      background: reportQueueFilter === s ? "rgba(108,92,231,0.18)" : "rgba(27,22,56,0.06)",
                       color: reportQueueFilter === s ? "#6C5CE7" : "rgba(27,22,56,0.65)",
                     }}
                   >
-                    {s === "pending"
-                      ? "⏳ Pending"
-                      : s === "action_taken"
-                      ? "✅ Actioned"
-                      : "❌ Dismissed"}
+                    {s === "pending" ? "⏳ Pending" : s === "action_taken" ? "✅ Actioned" : "❌ Dismissed"}
                   </button>
                 ))}
               </div>
               {reportQueue.length === 0 ? (
-                <p style={{ fontSize: 12, color: "rgba(27,22,56,0.5)", textAlign: "center", margin: 8 }}>
-                  No reports
-                </p>
+                <p style={{ fontSize: 12, color: "rgba(27,22,56,0.5)", textAlign: "center", margin: 8 }}>No reports</p>
               ) : (
                 reportQueue.map((r) => (
-                  <div
-                    key={r.id}
-                    style={{
-                      padding: 10,
-                      borderRadius: 12,
-                      marginBottom: 8,
-                      background: "rgba(255,255,255,0.75)",
-                      border: "1px solid rgba(27,22,56,0.08)",
-                    }}
-                  >
+                  <div key={r.id} style={{ padding: 10, borderRadius: 12, marginBottom: 8, background: "rgba(255,255,255,0.75)", border: "1px solid rgba(27,22,56,0.08)" }}>
                     <p style={{ fontSize: 12, fontWeight: 700, margin: 0 }}>
                       vs {safeStr(r.reportedName, "User")} ({safeStr(r.category, "General")})
                     </p>
@@ -1655,8 +1200,7 @@ export default function ProfilePage({
                     {r.status === "pending" && (
                       <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                         <button
-                          className="btn btn-primary btn-sm"
-                          style={{ fontSize: 10, padding: "4px 10px" }}
+                          className="btn btn-primary btn-sm" style={{ fontSize: 10, padding: "4px 10px" }}
                           onClick={async () => {
                             await reviewReport(r.id, "action_taken", user.uid).catch(() => {});
                             setReportQueue((prev) => prev.filter((x) => x.id !== r.id));
@@ -1666,8 +1210,7 @@ export default function ProfilePage({
                           ✅ Action
                         </button>
                         <button
-                          className="btn btn-ghost btn-sm"
-                          style={{ fontSize: 10, padding: "4px 10px" }}
+                          className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: "4px 10px" }}
                           onClick={async () => {
                             await reviewReport(r.id, "dismissed", user.uid).catch(() => {});
                             setReportQueue((prev) => prev.filter((x) => x.id !== r.id));
@@ -1685,98 +1228,39 @@ export default function ProfilePage({
 
             {/* 5. OFFICIAL ROOM MANAGER */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#0284c7", marginBottom: 10 }}>
-                🏠 Official Room Manager
-              </h3>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#0284c7", marginBottom: 10 }}>🏠 Official Room Manager</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <input
-                  value={ormRoomName}
-                  onChange={(e) => setOrmRoomName(e.target.value)}
+                  value={ormRoomName} onChange={(e) => setOrmRoomName(e.target.value)}
                   placeholder="Official Room Name"
-                  style={{
-                    width: "100%",
-                    boxSizing: "border-box",
-                    padding: "10px 12px",
-                    borderRadius: 12,
-                    border: "1px solid rgba(108,92,231,0.25)",
-                    background: "rgba(255,255,255,0.92)",
-                    color: "#1B1638",
-                  }}
+                  style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(108,92,231,0.25)", background: "rgba(255,255,255,0.92)", color: "#1B1638" }}
                 />
                 <div style={{ display: "flex", gap: 8 }}>
                   <select
-                    value={ormTheme}
-                    onChange={(e) => setOrmTheme(e.target.value)}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      padding: "10px 12px",
-                      borderRadius: 12,
-                      border: "1px solid rgba(108,92,231,0.25)",
-                      background: "rgba(255,255,255,0.92)",
-                      color: "#1B1638",
-                    }}
+                    value={ormTheme} onChange={(e) => setOrmTheme(e.target.value)}
+                    style={{ flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(108,92,231,0.25)", background: "rgba(255,255,255,0.92)", color: "#1B1638" }}
                   >
                     {ROOM_THEMES.map((t: any) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
+                      <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
                   </select>
                   <select
-                    value={ormSeatCount}
-                    onChange={(e) => setOrmSeatCount(e.target.value)}
-                    style={{
-                      width: 100,
-                      padding: "10px 12px",
-                      borderRadius: 12,
-                      border: "1px solid rgba(108,92,231,0.25)",
-                      background: "rgba(255,255,255,0.92)",
-                      color: "#1B1638",
-                    }}
+                    value={ormSeatCount} onChange={(e) => setOrmSeatCount(e.target.value)}
+                    style={{ width: 100, padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(108,92,231,0.25)", background: "rgba(255,255,255,0.92)", color: "#1B1638" }}
                   >
-                    {["10", "15", "20"].map((n) => (
-                      <option key={n} value={n}>
-                        {n} Seats
-                      </option>
-                    ))}
+                    {["10", "15", "20"].map((n) => <option key={n} value={n}>{n} Seats</option>)}
                   </select>
                 </div>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    fontSize: 12,
-                    fontWeight: 600,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={ormOfficialOnly}
-                    onChange={(e) => setOrmOfficialOnly(e.target.checked)}
-                  />
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600 }}>
+                  <input type="checkbox" checked={ormOfficialOnly} onChange={(e) => setOrmOfficialOnly(e.target.checked)} />
                   Official only mic
                 </label>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    fontSize: 12,
-                    fontWeight: 600,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={ormAutoEntry}
-                    onChange={(e) => setOrmAutoEntry(e.target.checked)}
-                  />
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600 }}>
+                  <input type="checkbox" checked={ormAutoEntry} onChange={(e) => setOrmAutoEntry(e.target.checked)} />
                   Auto-entry for new users
                 </label>
                 <button
-                  className="btn btn-primary"
-                  disabled={ormLoading}
+                  className="btn btn-primary" disabled={ormLoading}
                   onClick={async () => {
                     setOrmLoading(true);
                     try {
@@ -1789,9 +1273,7 @@ export default function ProfilePage({
                       await setRoomSeatCount(room.id, Number(ormSeatCount));
                       await setAutoEntryRoom(ormAutoEntry ? room.id : null);
                       showToast("Official room updated!", "success");
-                    } catch {
-                      showToast("ORM update failed", "error");
-                    }
+                    } catch { showToast("ORM update failed", "error"); }
                     setOrmLoading(false);
                   }}
                 >
@@ -1803,10 +1285,7 @@ export default function ProfilePage({
             {/* 6. OFFICIAL GUIDELINES */}
             <button
               className="btn btn-ghost"
-              onClick={() => {
-                setShowAdminPanel(false);
-                setShowOfficialRules(true);
-              }}
+              onClick={() => { setShowAdminPanel(false); setShowOfficialRules(true); }}
             >
               📜 Official Guidelines
             </button>
@@ -1816,10 +1295,7 @@ export default function ProfilePage({
 
       {/* Official Guidelines Sheet */}
       {showOfficialRules && (
-        <BottomSheet
-          title="📜 Official Guidelines"
-          onClose={() => setShowOfficialRules(false)}
-        >
+        <BottomSheet title="📜 Official Guidelines" onClose={() => setShowOfficialRules(false)}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {[
               { icon: "🤝", rule: "Be respectful to all users.", color: "#059669" },
@@ -1831,12 +1307,8 @@ export default function ProfilePage({
               <div
                 key={i}
                 style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: 12,
-                  padding: "14px 16px",
-                  borderRadius: 14,
-                  background: "rgba(255,255,255,0.82)",
+                  display: "flex", alignItems: "flex-start", gap: 12, padding: "14px 16px",
+                  borderRadius: 14, background: "rgba(255,255,255,0.82)",
                   border: `1px solid ${item.color}40`,
                 }}
               >
