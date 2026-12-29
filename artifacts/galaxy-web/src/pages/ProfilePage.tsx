@@ -1,4 +1,4 @@
-// ProfilePage.tsx – Compact, Unified Quick Actions, Clean Theme
+// ProfilePage.tsx – Clean, Unified Quick Actions, Full Admin Panel, Moderation Restored
 import React, { useState, useEffect, useCallback } from "react";
 import { signOut } from "firebase/auth";
 import { auth } from "../lib/firebase";
@@ -40,7 +40,18 @@ import {
   isUserBanned,
   deleteUserAvatar,
   resetUserName,
+  setUserCoins,
 } from "../lib/userService";
+import { sendGlobalAlert, clearGlobalAlerts } from "../lib/notificationService";
+import {
+  updateRoomSettings,
+  setRoomSeatCount,
+  setAutoEntryRoom,
+  getAutoEntryRoom,
+  ensureOfficialRoom,
+  ROOM_THEMES,
+} from "../lib/roomService";
+import { Report, getReportQueue, reviewReport } from "../lib/reportService";
 import { HELP_ARTICLES } from "../lib/supportService";
 import { getOrCreateConversation } from "../lib/chatService";
 import { useToast } from "../lib/toastContext";
@@ -75,35 +86,25 @@ function safeStr(v: any, fallback = ""): string {
   if (typeof v === "number" && !Number.isNaN(v)) return String(v);
   return fallback;
 }
-
 function safeNum(v: any, fallback = 0): number {
   if (typeof v === "number" && !Number.isNaN(v)) return v;
-  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) {
-    return Number(v);
-  }
+  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) return Number(v);
   return fallback;
 }
-
 function safeCount(val: any): number {
   if (typeof val === "number" && !Number.isNaN(val)) return val;
-  if (typeof val === "string" && val.trim() !== "" && !Number.isNaN(Number(val))) {
-    return Number(val);
-  }
+  if (typeof val === "string" && val.trim() !== "" && !Number.isNaN(Number(val))) return Number(val);
   if (Array.isArray(val)) return val.length;
   if (val && typeof val === "object") return Object.keys(val).length;
   return 0;
 }
-
 function safeList(val: any): string[] {
   if (Array.isArray(val)) {
-    return val
-      .map((x) => (typeof x === "string" ? x : x?.uid || x?.id || ""))
-      .filter(Boolean);
+    return val.map((x) => (typeof x === "string" ? x : x?.uid || x?.id || "")).filter(Boolean);
   }
   if (val && typeof val === "object") return Object.keys(val);
   return [];
 }
-
 function getProfileAge(birthday: string): string {
   const b = safeStr(birthday);
   if (!b) return "—";
@@ -112,9 +113,7 @@ function getProfileAge(birthday: string): string {
   const today = new Date();
   let age = today.getFullYear() - birthDate.getFullYear();
   const monthDelta = today.getMonth() - birthDate.getMonth();
-  if (monthDelta < 0 || (monthDelta === 0 && today.getDate() < birthDate.getDate())) {
-    age -= 1;
-  }
+  if (monthDelta < 0 || (monthDelta === 0 && today.getDate() < birthDate.getDate())) age -= 1;
   return age >= 0 ? String(age) : "—";
 }
 
@@ -183,9 +182,7 @@ function BottomSheet({
             backdropFilter: "blur(12px)",
           }}
         >
-          <h2 style={{ fontSize: 17, fontWeight: 900, margin: 0, color: "#1B1638" }}>
-            {title}
-          </h2>
+          <h2 style={{ fontSize: 17, fontWeight: 900, margin: 0, color: "#1B1638" }}>{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close"
@@ -251,10 +248,29 @@ export default function ProfilePage({
   const [showBackpack, setShowBackpack] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [showOfficialRules, setShowOfficialRules] = useState(false);
 
   const [adminPromoteId, setAdminPromoteId] = useState("");
   const [adminLookupResult, setAdminLookupResult] = useState<UserProfile | null>(null);
   const [adminLoading, setAdminLoading] = useState(false);
+
+  const [walletEditId, setWalletEditId] = useState("");
+  const [walletNewCoins, setWalletNewCoins] = useState("");
+  const [walletLoading, setWalletLoading] = useState(false);
+
+  const [globalAlertText, setGlobalAlertText] = useState("");
+  const [alertSending, setAlertSending] = useState(false);
+
+  const [reportQueue, setReportQueue] = useState<Report[]>([]);
+  const [reportQueueFilter, setReportQueueFilter] = useState<string>("pending");
+
+  const [ormRoomName, setOrmRoomName] = useState("");
+  const [ormTheme, setOrmTheme] = useState("galaxy");
+  const [ormSeatCount, setOrmSeatCount] = useState("12");
+  const [ormOfficialOnly, setOrmOfficialOnly] = useState(false);
+  const [ormAutoEntry, setOrmAutoEntry] = useState(false);
+  const [ormLoading, setOrmLoading] = useState(false);
+  const [ormLoaded, setOrmLoaded] = useState(false);
 
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
   const [friendProfiles, setFriendProfiles] = useState<UserProfile[]>([]);
@@ -292,15 +308,14 @@ export default function ProfilePage({
     showHelp ||
     showBackpack ||
     showAdminPanel ||
+    showOfficialRules ||
     !!viewingProfile;
 
   useEffect(() => {
-    if (anySheetOpen) {
-      onOpenSubPage?.("profile-sheet");
-    } else {
-      onCloseSubPage?.();
-    }
-  }, [anySheetOpen, onOpenSubPage, onCloseSubPage]);
+    if (anySheetOpen) onOpenSubPage?.("profile-sheet");
+    else onCloseSubPage?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anySheetOpen]);
 
   useEffect(() => {
     if (isAdmin) ensureSuperAdmin(user.uid).catch(console.error);
@@ -311,10 +326,28 @@ export default function ProfilePage({
     return unsub;
   }, [user.uid]);
 
+  useEffect(() => {
+    if (isAdmin && !ormLoaded) {
+      (async () => {
+        try {
+          const room = await ensureOfficialRoom(user.uid, user.name, user.avatar);
+          setOrmRoomName(room.name || "New Friends Zone");
+          setOrmTheme(room.theme || "galaxy");
+          setOrmSeatCount(String(room.seats?.length || 12));
+          setOrmOfficialOnly(room.micPermission === "admin_only");
+          const autoRoom = await getAutoEntryRoom();
+          setOrmAutoEntry(autoRoom === room.id);
+          setOrmLoaded(true);
+        } catch (e) {
+          console.error("ORM load error:", e);
+        }
+      })();
+    }
+  }, [isAdmin, user.uid, user.name, user.avatar, ormLoaded]);
+
   const openSubPage = useCallback((id: string) => onOpenSubPage?.(id), [onOpenSubPage]);
   const closeSubPage = useCallback(() => onCloseSubPage?.(), [onCloseSubPage]);
 
-  /* ========== LOADERS (parallel for speed) ========== */
   const loadFriends = async () => {
     const ids = safeList((user as any).friendsList || (user as any).friends).slice(0, 50);
     const profiles = (await Promise.all(ids.map((id) => getUser(id).catch(() => null)))).filter(
@@ -367,7 +400,6 @@ export default function ProfilePage({
     setBlockedProfiles(profiles);
   };
 
-  /* ========== ACTIONS ========== */
   const handleCopyId = async () => {
     try {
       const id = safeStr((user as any).userId || user.uid);
@@ -394,14 +426,7 @@ export default function ProfilePage({
     if (accept && req) {
       showToast(`${safeStr(req.fromName)} added as friend!`, "success");
       try {
-        await getOrCreateConversation(
-          user.uid,
-          safeStr(user.name),
-          safeStr(user.avatar),
-          req.fromUid,
-          safeStr(req.fromName),
-          safeStr(req.fromAvatar)
-        );
+        await getOrCreateConversation(user.uid, req.fromUid);
       } catch {}
     } else {
       showToast("Request declined", "info");
@@ -477,7 +502,6 @@ export default function ProfilePage({
     setAdminLoading(false);
   };
 
-  // SettingsPage ke actions ko handle karta hai
   const handleMenu = (action: string) => {
     if (action === "edit") onEditProfile();
     if (action === "wallet") {
@@ -509,67 +533,22 @@ export default function ProfilePage({
     }
   };
 
-  /* ========== UNIFIED QUICK ACTIONS (Single Grid) ========== */
   const QUICK_ACTIONS = [
-    {
-      label: "My Store",
-      icon: Store,
-      tone: "peach",
-      action: () => setShowStorePage(true),
-    },
-    {
-      label: "Backpack",
-      icon: Backpack,
-      tone: "pink",
-      action: () => setShowBackpack(true),
-    },
-    {
-      label: "Diamond Trade",
-      icon: HandCoins,
-      tone: "cream",
-      action: () => onRecharge?.(),
-    },
-    {
-      label: "Daily Tasks",
-      icon: Gift,
-      tone: "rose",
-      action: () => setShowTasksPanel(true),
-    },
-    {
-      label: "Achievements",
-      icon: Trophy,
-      tone: "cream",
-      action: () => setShowAchievements(true),
-    },
-    {
-      label: "Help",
-      icon: HelpCircle,
-      tone: "peach",
-      action: () => setShowHelp(true),
-    },
+    { label: "My Store", icon: Store, tone: "peach", action: () => setShowStorePage(true) },
+    { label: "Backpack", icon: Backpack, tone: "pink", action: () => setShowBackpack(true) },
+    { label: "Diamond Trade", icon: HandCoins, tone: "cream", action: () => onRecharge?.() },
+    { label: "Daily Tasks", icon: Gift, tone: "rose", action: () => setShowTasksPanel(true) },
+    { label: "Achievements", icon: Trophy, tone: "cream", action: () => setShowAchievements(true) },
+    { label: "Help", icon: HelpCircle, tone: "peach", action: () => setShowHelp(true) },
     ...(isAdmin
-      ? [
-          {
-            label: "Admin",
-            icon: Shield,
-            tone: "pink",
-            action: () => setShowAdminPanel(true),
-          },
-        ]
+      ? [{ label: "Admin", icon: Shield, tone: "pink", action: () => setShowAdminPanel(true) }]
       : []),
   ];
 
   if (showStorePage) {
-    return (
-      <StorePage
-        user={user}
-        onBack={() => setShowStorePage(false)}
-        onUpdate={onUpdate}
-      />
-    );
+    return <StorePage user={user} onBack={() => setShowStorePage(false)} onUpdate={onUpdate} />;
   }
 
-  /* ========== DERIVED DATA ========== */
   const userName = safeStr(user.name, "Galaxy Rider");
   const userAvatarStr = safeStr(user.avatar);
   const userIdStr = safeStr((user as any).userId || user.uid);
@@ -601,12 +580,11 @@ export default function ProfilePage({
         color: "#1B1638",
       }}
     >
-      {/* HEADER */}
-      <header className="profile-header">
-        <div>
-          <p className="profile-kicker">GALAXY RIDER</p>
-          <h1>My Profile</h1>
-        </div>
+      {/* HEADER: Only top-right settings button (no GALAXY RIDER / My Profile text) */}
+      <header
+        className="profile-header"
+        style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}
+      >
         <button
           className="profile-header-action"
           aria-label="Open settings"
@@ -682,9 +660,30 @@ export default function ProfilePage({
       {/* STATS */}
       <section className="profile-card profile-stats-card" aria-label="Profile statistics">
         {[
-          { label: "Friend", value: friendCount, action: () => { setShowFriendsList(true); loadFriends(); } },
-          { label: "Follow", value: followingCount, action: () => { setShowFollowingList(true); loadFollowing(); } },
-          { label: "Followers", value: followersCount, action: () => { setShowFollowersList(true); loadFollowers(); } },
+          {
+            label: "Friend",
+            value: friendCount,
+            action: () => {
+              setShowFriendsList(true);
+              loadFriends();
+            },
+          },
+          {
+            label: "Follow",
+            value: followingCount,
+            action: () => {
+              setShowFollowingList(true);
+              loadFollowing();
+            },
+          },
+          {
+            label: "Followers",
+            value: followersCount,
+            action: () => {
+              setShowFollowersList(true);
+              loadFollowers();
+            },
+          },
           { label: "Visitors", value: visitorsCount },
         ].map((stat) => (
           <button key={stat.label} className="profile-stat" onClick={stat.action}>
@@ -710,9 +709,8 @@ export default function ProfilePage({
         </span>
       </button>
 
-      {/* UNIFIED QUICK ACTIONS (Single Section) */}
-      <section className="profile-card profile-section-card" aria-labelledby="quick-actions-title">
-        <h3 id="quick-actions-title">Quick Actions</h3>
+      {/* UNIFIED QUICK ACTIONS (No heading) */}
+      <section className="profile-card profile-section-card">
         <div className="profile-quick-grid">
           {QUICK_ACTIONS.map(({ label, icon: Icon, tone, action }) => (
             <button key={label} className="profile-quick-item" onClick={action}>
@@ -725,7 +723,7 @@ export default function ProfilePage({
         </div>
       </section>
 
-      {/* ================= SHEETS / MODALS ================= */}
+      {/* ================= SHEETS ================= */}
 
       {showSettings && (
         <SettingsPage
@@ -745,10 +743,7 @@ export default function ProfilePage({
       )}
 
       {showAchievements && (
-        <AchievementsPage
-          user={user}
-          onClose={() => setShowAchievements(false)}
-        />
+        <AchievementsPage user={user} onClose={() => setShowAchievements(false)} />
       )}
 
       {showPrivacyPolicy && (
@@ -777,13 +772,9 @@ export default function ProfilePage({
         />
       )}
 
-      {showReport && (
-        <ReportPage user={user} onClose={() => setShowReport(false)} />
-      )}
+      {showReport && <ReportPage user={user} onClose={() => setShowReport(false)} />}
 
-      {showFeedback && (
-        <FeedbackPage user={user} onClose={() => setShowFeedback(false)} />
-      )}
+      {showFeedback && <FeedbackPage user={user} onClose={() => setShowFeedback(false)} />}
 
       {/* Friend Requests */}
       {showFriendRequests && (
@@ -882,7 +873,7 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* Reusable User List (Friends / Followers / Following / Blocked / Search) */}
+      {/* Reusable User List */}
       {(showFriendsList || showFollowersList || showFollowingList || showBlocked || showSearch) && (
         <BottomSheet
           title={
@@ -914,9 +905,13 @@ export default function ProfilePage({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                style={{ flex: 1, borderRadius: 14, padding: "12px 14px" }}
+                style={{ flex: 1, minWidth: 0, borderRadius: 14, padding: "12px 14px" }}
               />
-              <button className="btn btn-primary btn-sm" onClick={handleSearch}>
+              <button
+                className="btn btn-primary btn-sm"
+                style={{ flexShrink: 0 }}
+                onClick={handleSearch}
+              >
                 🔍
               </button>
             </div>
@@ -934,8 +929,7 @@ export default function ProfilePage({
               : searchResults;
 
             const loading =
-              (showFollowersList && followerLoading) ||
-              (showFollowingList && followingLoading);
+              (showFollowersList && followerLoading) || (showFollowingList && followingLoading);
 
             if (loading) {
               return (
@@ -974,6 +968,7 @@ export default function ProfilePage({
                       setShowFriendsList(false);
                       setShowFollowersList(false);
                       setShowFollowingList(false);
+                      setShowSearch(false);
                     }}
                     style={{
                       width: 42,
@@ -996,10 +991,25 @@ export default function ProfilePage({
                     )}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontSize: 14, fontWeight: 700, margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <p
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        margin: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {nm}
                     </p>
-                    <p style={{ fontSize: 10, color: fp.online ? "#059669" : "rgba(27,22,56,0.5)", marginTop: 2 }}>
+                    <p
+                      style={{
+                        fontSize: 10,
+                        color: fp.online ? "#059669" : "rgba(27,22,56,0.5)",
+                        marginTop: 2,
+                      }}
+                    >
                       {fp.online ? "Online" : "Offline"}
                     </p>
                   </div>
@@ -1018,18 +1028,12 @@ export default function ProfilePage({
                         className="btn btn-primary btn-sm"
                         style={{ fontSize: 10, padding: "5px 10px", borderRadius: 10 }}
                         onClick={async () => {
-                          await getOrCreateConversation(
-                            user.uid,
-                            userName,
-                            userAvatarStr,
-                            fp.uid,
-                            nm,
-                            av
-                          );
+                          await getOrCreateConversation(user.uid, fp.uid);
                           setShowFriendsList(false);
                           setShowFollowersList(false);
                           setShowFollowingList(false);
                           setShowSearch(false);
+                          setViewingProfile(null);
                           onMessage?.(fp.uid);
                         }}
                       >
@@ -1044,15 +1048,18 @@ export default function ProfilePage({
                           Remove
                         </button>
                       )}
-                      {showSearch && !safeList((user as any).friendsList || (user as any).friends).includes(fp.uid) && (
-                        <button
-                          className="btn btn-primary btn-sm"
-                          style={{ fontSize: 10, padding: "5px 10px" }}
-                          onClick={() => handleAddFriend(fp)}
-                        >
-                          Add
-                        </button>
-                      )}
+                      {showSearch &&
+                        !safeList((user as any).friendsList || (user as any).friends).includes(
+                          fp.uid
+                        ) && (
+                          <button
+                            className="btn btn-primary btn-sm"
+                            style={{ fontSize: 10, padding: "5px 10px" }}
+                            onClick={() => handleAddFriend(fp)}
+                          >
+                            Add
+                          </button>
+                        )}
                     </>
                   )}
                 </div>
@@ -1140,7 +1147,7 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* Viewing Other Profile */}
+      {/* Viewing Other Profile + Moderation Restored */}
       {viewingProfile && (
         <BottomSheet
           title="Profile"
@@ -1198,14 +1205,7 @@ export default function ProfilePage({
                     className="btn btn-primary"
                     style={{ flex: 1, borderRadius: 14 }}
                     onClick={async () => {
-                      await getOrCreateConversation(
-                        user.uid,
-                        userName,
-                        userAvatarStr,
-                        vp.uid,
-                        vpName,
-                        vpAvatar
-                      );
+                      await getOrCreateConversation(user.uid, vp.uid);
                       setViewingProfile(null);
                       onMessage?.(vp.uid);
                     }}
@@ -1229,6 +1229,51 @@ export default function ProfilePage({
                 </div>
 
                 {isAdmin && !isSuperAdmin(vp) && (
+                  <div style={{ display: "flex", gap: 8, width: "100%" }}>
+                    <button
+                      disabled={modLoading}
+                      className="btn btn-ghost btn-sm"
+                      style={{ flex: 1, color: "#dc2626" }}
+                      onClick={async () => {
+                        if (!confirm(`Delete ${vpName}'s profile picture?`)) return;
+                        setModLoading(true);
+                        try {
+                          await deleteUserAvatar(vp.uid);
+                          const refreshed = await getUser(vp.uid);
+                          if (refreshed) setViewingProfile(refreshed);
+                          showToast("Profile picture deleted", "success");
+                        } catch {
+                          showToast("Failed to delete DP", "error");
+                        }
+                        setModLoading(false);
+                      }}
+                    >
+                      🗑️ Delete DP
+                    </button>
+                    <button
+                      disabled={modLoading}
+                      className="btn btn-ghost btn-sm"
+                      style={{ flex: 1, color: "#d97706" }}
+                      onClick={async () => {
+                        if (!confirm(`Reset ${vpName}'s name?`)) return;
+                        setModLoading(true);
+                        try {
+                          await resetUserName(vp.uid);
+                          const refreshed = await getUser(vp.uid);
+                          if (refreshed) setViewingProfile(refreshed);
+                          showToast("Name reset", "success");
+                        } catch {
+                          showToast("Failed to reset name", "error");
+                        }
+                        setModLoading(false);
+                      }}
+                    >
+                      🔄 Reset Name
+                    </button>
+                  </div>
+                )}
+
+                {isAdmin && !isSuperAdmin(vp) && (
                   <button
                     onClick={() => setShowBanMenu(!showBanMenu)}
                     style={{
@@ -1247,31 +1292,96 @@ export default function ProfilePage({
                 )}
 
                 {showBanMenu && isAdmin && !isSuperAdmin(vp) && (
-                  <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
-                    <button
-                      disabled={banLoading}
-                      onClick={async () => {
-                        if (!confirm(`Ban ${vpName} for 24h?`)) return;
-                        setBanLoading(true);
-                        await banUser(vp.uid, "24h", user.uid).catch(() => {});
-                        showToast(`${vpName} banned`, "success");
-                        setBanLoading(false);
-                      }}
-                      className="btn btn-danger"
-                    >
-                      🚫 Ban 24h
-                    </button>
+                  <div
+                    style={{
+                      width: "100%",
+                      background: "rgba(255,255,255,0.85)",
+                      border: "1px solid rgba(255,60,60,0.2)",
+                      borderRadius: 16,
+                      padding: 12,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    <p style={{ fontSize: 11, color: "#b91c1c", textAlign: "center", marginBottom: 4 }}>
+                      {isUserBanned(vp) ? "🔴 Currently BANNED" : "🟢 Active"}
+                    </p>
+                    {(
+                      [
+                        { key: "4h", label: "4 Hours Ban", icon: "⏰" },
+                        { key: "24h", label: "24 Hours Ban", icon: "📅" },
+                        { key: "7d", label: "7 Days Ban", icon: "📆" },
+                        { key: "permanent", label: "Permanent Ban", icon: "🚫" },
+                      ] as const
+                    ).map((b) => (
+                      <button
+                        key={b.key}
+                        disabled={banLoading}
+                        onClick={async () => {
+                          if (!confirm(`Apply "${b.label}" to ${vpName}?`)) return;
+                          setBanLoading(true);
+                          try {
+                            await banUser(vp.uid, b.key, user.uid);
+                            const refreshed = await getUser(vp.uid);
+                            if (refreshed) setViewingProfile(refreshed);
+                            showToast(`${vpName} banned (${b.label})`, "success");
+                          } catch {
+                            showToast("Ban failed", "error");
+                          }
+                          setBanLoading(false);
+                        }}
+                        style={{
+                          padding: "11px 14px",
+                          borderRadius: 12,
+                          background: "rgba(255,40,40,0.1)",
+                          border: "1px solid rgba(255,60,60,0.2)",
+                          color: b.key === "permanent" ? "#b91c1c" : "#dc2626",
+                          fontWeight: b.key === "permanent" ? 800 : 600,
+                          fontSize: 13,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          textAlign: "left",
+                        }}
+                      >
+                        <span style={{ fontSize: 18 }}>{b.icon}</span>
+                        <span>{b.label}</span>
+                      </button>
+                    ))}
                     <button
                       disabled={banLoading || !isUserBanned(vp)}
                       onClick={async () => {
+                        if (!confirm(`Remove ban from ${vpName}?`)) return;
                         setBanLoading(true);
-                        await unbanUser(vp.uid, user.uid).catch(() => {});
-                        showToast(`${vpName} unbanned`, "success");
+                        try {
+                          await unbanUser(vp.uid, user.uid);
+                          const refreshed = await getUser(vp.uid);
+                          if (refreshed) setViewingProfile(refreshed);
+                          showToast(`${vpName} unbanned`, "success");
+                        } catch {
+                          showToast("Unban failed", "error");
+                        }
                         setBanLoading(false);
                       }}
-                      className="btn btn-ghost"
+                      style={{
+                        padding: "11px 14px",
+                        borderRadius: 12,
+                        background: "rgba(0,200,100,0.12)",
+                        border: "1px solid rgba(0,200,100,0.25)",
+                        color: isUserBanned(vp) ? "#059669" : "rgba(5,150,105,0.4)",
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: isUserBanned(vp) ? "pointer" : "default",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                        opacity: banLoading || !isUserBanned(vp) ? 0.4 : 1,
+                      }}
                     >
-                      ✅ Remove Ban
+                      <span style={{ fontSize: 18 }}>✅</span>
+                      <span>Remove Ban</span>
                     </button>
                   </div>
                 )}
@@ -1281,45 +1391,461 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* Admin Panel (only if admin clicks Quick Action Admin) */}
+      {/* ================= CONSOLIDATED ADMIN PANEL ================= */}
       {showAdminPanel && isAdmin && (
         <BottomSheet title="🛡️ Admin Panel" onClose={() => setShowAdminPanel(false)}>
-          <div className="card" style={{ padding: 16, borderRadius: 16 }}>
-            <h3 style={{ fontSize: 14, fontWeight: 800, color: "#6C5CE7", marginBottom: 10 }}>
-              👑 Official Promoter
-            </h3>
-            <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-              <input
-                value={adminPromoteId}
-                onChange={(e) => setAdminPromoteId(e.target.value)}
-                placeholder="Enter User ID..."
-                style={{
-                  flex: 1,
-                  padding: "10px 12px",
-                  borderRadius: 12,
-                  border: "1px solid rgba(108,92,231,0.25)",
-                  background: "rgba(255,255,255,0.92)",
-                  color: "#1B1638",
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {/* 1. OFFICIAL PROMOTER */}
+            <div className="card" style={{ padding: 14, borderRadius: 16 }}>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#6C5CE7", marginBottom: 10 }}>
+                👑 Official Promoter
+              </h3>
+              <div style={{ display: "flex", gap: 8, width: "100%" }}>
+                <input
+                  value={adminPromoteId}
+                  onChange={(e) => {
+                    setAdminPromoteId(e.target.value);
+                    setAdminLookupResult(null);
+                  }}
+                  placeholder="Enter User ID..."
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "10px 12px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(108,92,231,0.25)",
+                    background: "rgba(255,255,255,0.92)",
+                    color: "#1B1638",
+                    fontSize: 13,
+                    outline: "none",
+                  }}
+                />
+                <button
+                  className="btn btn-primary btn-sm"
+                  style={{ flexShrink: 0, padding: "0 14px" }}
+                  onClick={handleAdminLookup}
+                  disabled={adminLoading}
+                >
+                  {adminLoading ? "..." : "🔍"}
+                </button>
+              </div>
+
+              {adminLookupResult && (
+                <div style={{ marginTop: 12, textAlign: "center" }}>
+                  <p style={{ fontWeight: 800, margin: "0 0 8px" }}>
+                    {safeStr(adminLookupResult.name, "User")}
+                  </p>
+                  {adminLookupResult.globalRole !== "official" ? (
+                    <button
+                      className="btn btn-primary"
+                      style={{ width: "100%" }}
+                      onClick={handlePromoteOfficial}
+                      disabled={adminLoading}
+                    >
+                      👑 Promote to Official
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-danger"
+                      style={{ width: "100%" }}
+                      onClick={handleDemoteOfficial}
+                      disabled={adminLoading}
+                    >
+                      ❌ Remove Official
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. WALLET / COINS EDITOR */}
+            <div className="card" style={{ padding: 14, borderRadius: 16 }}>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#059669", marginBottom: 10 }}>
+                💰 Wallet Coins Editor
+              </h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <input
+                  value={walletEditId}
+                  onChange={(e) => setWalletEditId(e.target.value)}
+                  placeholder="User ID / userId..."
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "10px 12px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(108,92,231,0.25)",
+                    background: "rgba(255,255,255,0.92)",
+                    color: "#1B1638",
+                  }}
+                />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    value={walletNewCoins}
+                    onChange={(e) => setWalletNewCoins(e.target.value)}
+                    placeholder="New Coins"
+                    type="number"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      boxSizing: "border-box",
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: "1px solid rgba(108,92,231,0.25)",
+                      background: "rgba(255,255,255,0.92)",
+                      color: "#1B1638",
+                    }}
+                  />
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ flexShrink: 0 }}
+                    disabled={walletLoading}
+                    onClick={async () => {
+                      const id = walletEditId.trim();
+                      const coins = Number(walletNewCoins);
+                      if (!id || Number.isNaN(coins) || coins < 0) {
+                        showToast("Valid ID aur coins daalo", "warning");
+                        return;
+                      }
+                      setWalletLoading(true);
+                      try {
+                        const found =
+                          (await getUserByUserId(id).catch(() => null)) || (await getUser(id));
+                        if (!found) {
+                          showToast("User not found", "error");
+                          setWalletLoading(false);
+                          return;
+                        }
+                        await setUserCoins(found.uid, coins);
+                        showToast(`${safeStr(found.name, "User")} ke coins set: ${coins}`, "success");
+                        setWalletNewCoins("");
+                      } catch {
+                        showToast("Wallet update failed", "error");
+                      }
+                      setWalletLoading(false);
+                    }}
+                  >
+                    {walletLoading ? "..." : "Set"}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. GLOBAL ALERT */}
+            <div className="card" style={{ padding: 14, borderRadius: 16 }}>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#d97706", marginBottom: 10 }}>
+                📢 Global Alert Broadcast
+              </h3>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  value={globalAlertText}
+                  onChange={(e) => setGlobalAlertText(e.target.value)}
+                  placeholder="Announcement message..."
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    boxSizing: "border-box",
+                    padding: "10px 12px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(108,92,231,0.25)",
+                    background: "rgba(255,255,255,0.92)",
+                    color: "#1B1638",
+                  }}
+                />
+                <button
+                  className="btn btn-primary btn-sm"
+                  style={{ flexShrink: 0 }}
+                  disabled={alertSending}
+                  onClick={async () => {
+                    const msg = globalAlertText.trim();
+                    if (!msg) return;
+                    setAlertSending(true);
+                    try {
+                      await sendGlobalAlert({
+                        message: msg,
+                        createdBy: user.uid,
+                        timestamp: Date.now(),
+                      } as any);
+                      setGlobalAlertText("");
+                      showToast("Global alert sent! 📢", "success");
+                    } catch {
+                      showToast("Alert failed", "error");
+                    }
+                    setAlertSending(false);
+                  }}
+                >
+                  {alertSending ? "..." : "Send"}
+                </button>
+              </div>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ marginTop: 8, width: "100%" }}
+                onClick={async () => {
+                  try {
+                    await clearGlobalAlerts();
+                    showToast("All global alerts cleared", "info");
+                  } catch {
+                    showToast("Failed to clear", "error");
+                  }
                 }}
-              />
-              <button className="btn btn-primary btn-sm" onClick={handleAdminLookup} disabled={adminLoading}>
-                🔍
+              >
+                🧹 Clear All Alerts
               </button>
             </div>
-            {adminLookupResult && (
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontWeight: 800 }}>{safeStr(adminLookupResult.name, "User")}</p>
-                {adminLookupResult.globalRole !== "official" ? (
-                  <button className="btn btn-primary" onClick={handlePromoteOfficial}>
-                    👑 Promote Official
+
+            {/* 4. REPORT QUEUE */}
+            <div className="card" style={{ padding: 14, borderRadius: 16 }}>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#dc2626", marginBottom: 10 }}>
+                📋 Report Queue
+              </h3>
+              <div style={{ display: "flex", gap: 6, marginBottom: 10, overflowX: "auto" }}>
+                {["pending", "action_taken", "dismissed"].map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => {
+                      setReportQueueFilter(s);
+                      getReportQueue(s)
+                        .then(setReportQueue)
+                        .catch(() => {});
+                    }}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: 20,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      border: "none",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                      background:
+                        reportQueueFilter === s ? "rgba(108,92,231,0.18)" : "rgba(27,22,56,0.06)",
+                      color: reportQueueFilter === s ? "#6C5CE7" : "rgba(27,22,56,0.65)",
+                    }}
+                  >
+                    {s === "pending"
+                      ? "⏳ Pending"
+                      : s === "action_taken"
+                      ? "✅ Actioned"
+                      : "❌ Dismissed"}
                   </button>
-                ) : (
-                  <button className="btn btn-danger" onClick={handleDemoteOfficial}>
-                    ❌ Remove Official
-                  </button>
-                )}
+                ))}
               </div>
-            )}
+              {reportQueue.length === 0 ? (
+                <p style={{ fontSize: 12, color: "rgba(27,22,56,0.5)", textAlign: "center", margin: 8 }}>
+                  No reports
+                </p>
+              ) : (
+                reportQueue.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 12,
+                      marginBottom: 8,
+                      background: "rgba(255,255,255,0.75)",
+                      border: "1px solid rgba(27,22,56,0.08)",
+                    }}
+                  >
+                    <p style={{ fontSize: 12, fontWeight: 700, margin: 0 }}>
+                      vs {safeStr(r.reportedName, "User")} ({safeStr(r.category, "General")})
+                    </p>
+                    <p style={{ fontSize: 11, color: "rgba(27,22,56,0.65)", margin: "4px 0" }}>
+                      {safeStr(r.reason)} — {safeStr(r.details, "No details")}
+                    </p>
+                    {r.status === "pending" && (
+                      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          style={{ fontSize: 10, padding: "4px 10px" }}
+                          onClick={async () => {
+                            await reviewReport(r.id, "action_taken", user.uid).catch(() => {});
+                            setReportQueue((prev) => prev.filter((x) => x.id !== r.id));
+                            showToast("Marked action taken", "success");
+                          }}
+                        >
+                          ✅ Action
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          style={{ fontSize: 10, padding: "4px 10px" }}
+                          onClick={async () => {
+                            await reviewReport(r.id, "dismissed", user.uid).catch(() => {});
+                            setReportQueue((prev) => prev.filter((x) => x.id !== r.id));
+                            showToast("Dismissed", "info");
+                          }}
+                        >
+                          ❌ Dismiss
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* 5. OFFICIAL ROOM MANAGER */}
+            <div className="card" style={{ padding: 14, borderRadius: 16 }}>
+              <h3 style={{ fontSize: 14, fontWeight: 800, color: "#0284c7", marginBottom: 10 }}>
+                🏠 Official Room Manager
+              </h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <input
+                  value={ormRoomName}
+                  onChange={(e) => setOrmRoomName(e.target.value)}
+                  placeholder="Official Room Name"
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "10px 12px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(108,92,231,0.25)",
+                    background: "rgba(255,255,255,0.92)",
+                    color: "#1B1638",
+                  }}
+                />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <select
+                    value={ormTheme}
+                    onChange={(e) => setOrmTheme(e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: "1px solid rgba(108,92,231,0.25)",
+                      background: "rgba(255,255,255,0.92)",
+                      color: "#1B1638",
+                    }}
+                  >
+                    {ROOM_THEMES.map((t: any) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={ormSeatCount}
+                    onChange={(e) => setOrmSeatCount(e.target.value)}
+                    style={{
+                      width: 100,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: "1px solid rgba(108,92,231,0.25)",
+                      background: "rgba(255,255,255,0.92)",
+                      color: "#1B1638",
+                    }}
+                  >
+                    {["10", "15", "20"].map((n) => (
+                      <option key={n} value={n}>
+                        {n} Seats
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={ormOfficialOnly}
+                    onChange={(e) => setOrmOfficialOnly(e.target.checked)}
+                  />
+                  Official only mic
+                </label>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={ormAutoEntry}
+                    onChange={(e) => setOrmAutoEntry(e.target.checked)}
+                  />
+                  Auto-entry for new users
+                </label>
+                <button
+                  className="btn btn-primary"
+                  disabled={ormLoading}
+                  onClick={async () => {
+                    setOrmLoading(true);
+                    try {
+                      const room = await ensureOfficialRoom(user.uid, user.name, user.avatar);
+                      await updateRoomSettings(room.id, {
+                        name: ormRoomName.trim() || room.name,
+                        theme: ormTheme,
+                        micPermission: ormOfficialOnly ? "admin_only" : "all",
+                      } as any);
+                      await setRoomSeatCount(room.id, Number(ormSeatCount));
+                      await setAutoEntryRoom(ormAutoEntry ? room.id : null);
+                      showToast("Official room updated!", "success");
+                    } catch {
+                      showToast("ORM update failed", "error");
+                    }
+                    setOrmLoading(false);
+                  }}
+                >
+                  {ormLoading ? "Saving..." : "💾 Save Official Room"}
+                </button>
+              </div>
+            </div>
+
+            {/* 6. OFFICIAL GUIDELINES */}
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                setShowAdminPanel(false);
+                setShowOfficialRules(true);
+              }}
+            >
+              📜 Official Guidelines
+            </button>
+          </div>
+        </BottomSheet>
+      )}
+
+      {/* Official Guidelines Sheet */}
+      {showOfficialRules && (
+        <BottomSheet
+          title="📜 Official Guidelines"
+          onClose={() => setShowOfficialRules(false)}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {[
+              { icon: "🤝", rule: "Be respectful to all users.", color: "#059669" },
+              { icon: "⚠️", rule: "Do not abuse Kick/Mute powers.", color: "#d97706" },
+              { icon: "⚖️", rule: "Solve conflicts neutrally.", color: "#0284c7" },
+              { icon: "📢", rule: "Report severe violations to Super Admin.", color: "#dc2626" },
+              { icon: "👑", rule: "Your frame and tag represent the app's reputation.", color: "#b45309" },
+            ].map((item, i) => (
+              <div
+                key={i}
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 12,
+                  padding: "14px 16px",
+                  borderRadius: 14,
+                  background: "rgba(255,255,255,0.82)",
+                  border: `1px solid ${item.color}40`,
+                }}
+              >
+                <span style={{ fontSize: 20, flexShrink: 0 }}>{item.icon}</span>
+                <p style={{ fontSize: 13, fontWeight: 700, color: "#1B1638", margin: 0, lineHeight: 1.5 }}>
+                  {item.rule}
+                </p>
+              </div>
+            ))}
           </div>
         </BottomSheet>
       )}
