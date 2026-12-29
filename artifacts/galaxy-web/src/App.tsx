@@ -11,6 +11,7 @@ import {
   claimDailyReward,
   isUserBanned,
   getBanTimeRemaining,
+  isSuperAdmin as checkSuperAdmin,
 } from "./lib/userService";
 import { Room, subscribeMaintenanceMode, getAutoEntryRoom, createRoom } from "./lib/roomService";
 import { subscribeConversations, Conversation } from "./lib/chatService";
@@ -20,7 +21,6 @@ import {
   GlobalAlert,
   subscribeGlobalAlerts,
 } from "./lib/notificationService";
-import { isSuperAdmin as checkSuperAdmin } from "./lib/userService";
 import { ToastProvider, useToast } from "./lib/toastContext";
 import AuthPage from "./pages/AuthPage";
 import HomePage from "./pages/HomePage";
@@ -50,11 +50,11 @@ type NavPage =
   | "admin-recharge";
 
 const NAV = [
-  { id: "home", img: "/Home.icon.png", label: "Home" },
-  { id: "explore", img: "/Explore.icon.png", label: "Explore" },
+  { id: "home", img: "/Home.icon.jpg", label: "Home" },
+  { id: "explore", img: "/Explore.Icon.jpg", label: "Explore" },
   { id: "rooms", img: "", label: "" },
-  { id: "chats", img: "/Chat.icon.png", label: "Chat" },
-  { id: "mine", img: "/Mine.icon.png", label: "Mine" },
+  { id: "chats", img: "/Chat.icon.jpg", label: "Chat" },
+  { id: "mine", img: "/Mine.icon.jpg", label: "Mine" },
 ] as const;
 
 function makeFallbackProfile(u: FBUser): UserProfile {
@@ -103,7 +103,6 @@ function AppInner() {
   const [isPipMode, setIsPipMode] = useState(false);
   const { showToast } = useToast();
 
-  // Fix top status bar theme color
   useEffect(() => {
     let meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) {
@@ -118,7 +117,7 @@ function AppInner() {
     getRedirectResult(auth).catch(console.error);
   }, []);
 
-  // Connection logic with grace period
+  // Connection with grace period
   useEffect(() => {
     let mounted = true;
     let unsub: (() => void) | null = null;
@@ -130,12 +129,10 @@ function AppInner() {
         graceTimer = null;
       }
     };
-
     const handleOnline = () => {
       clearGrace();
       if (mounted) setIsOnline(true);
     };
-
     const handleOffline = () => {
       clearGrace();
       if (mounted) setIsOnline(false);
@@ -145,35 +142,24 @@ function AppInner() {
     window.addEventListener("offline", handleOffline);
 
     const connRef = dbRef(db, ".info/connected");
-    unsub = onValue(
-      connRef,
-      snap => {
-        if (!mounted) return;
-        const connected = snap.val() === true;
-        if (connected) {
+    unsub = onValue(connRef, (snap) => {
+      if (!mounted) return;
+      if (snap.val() === true) {
+        clearGrace();
+        setIsOnline(true);
+      } else {
+        const navOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+        if (!navOnline) {
           clearGrace();
-          setIsOnline(true);
-        } else {
-          const navOnline =
-            typeof navigator === "undefined" ? true : navigator.onLine !== false;
-
-          if (!navOnline) {
-            clearGrace();
-            setIsOnline(false);
-          } else {
-            if (!graceTimer) {
-              graceTimer = setTimeout(() => {
-                if (mounted) setIsOnline(false);
-                graceTimer = null;
-              }, 6000);
-            }
-          }
+          setIsOnline(false);
+        } else if (!graceTimer) {
+          graceTimer = setTimeout(() => {
+            if (mounted) setIsOnline(false);
+            graceTimer = null;
+          }, 6000);
         }
-      },
-      err => {
-        console.warn("[Connection] .info/connected error:", err);
       }
-    );
+    });
 
     return () => {
       mounted = false;
@@ -184,7 +170,7 @@ function AppInner() {
     };
   }, []);
 
-  // Browser back handler (no forced remount)
+  // Browser back handler
   useEffect(() => {
     window.history.pushState({ page: "home" }, "");
     const handlePop = () => {
@@ -195,6 +181,10 @@ function AppInner() {
         setPage(prev);
         setSubPage(null);
         setViewedProfile(null);
+        if (prev !== "chats") {
+          setChatTargetUid(null);
+          setChatActive(false);
+        }
       }
       window.history.pushState({ page: hist[hist.length - 1] ?? "home" }, "");
     };
@@ -202,16 +192,13 @@ function AppInner() {
     return () => window.removeEventListener("popstate", handlePop);
   }, []);
 
-  // ==================== MAIN AUTH FLOW ====================
+  // AUTH FLOW
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, u => {
+    const unsub = onAuthStateChanged(auth, (u) => {
       if (u) {
         setFbUser(u);
         setLoadingStage("Loading your profile...");
-
-        const helpTimer = setTimeout(() => {
-          setShowStuckHelp(true);
-        }, 12000);
+        const helpTimer = setTimeout(() => setShowStuckHelp(true), 12000);
 
         if (isInitialized.current) {
           setAuthLoading(false);
@@ -221,7 +208,7 @@ function AppInner() {
         isInitialized.current = true;
 
         userSubCleanup.current?.();
-        userSubCleanup.current = subscribeUser(u.uid, up => {
+        userSubCleanup.current = subscribeUser(u.uid, (up) => {
           if (up) {
             setProfile(up);
             setAuthLoading(false);
@@ -237,19 +224,14 @@ function AppInner() {
         maintSubCleanup.current = subscribeMaintenanceMode(setMaintenance);
 
         const safetyTimeout = setTimeout(() => {
-          setProfile(prev => prev || makeFallbackProfile(u));
+          setProfile((prev) => prev || makeFallbackProfile(u));
           setAuthLoading(false);
           setLoadingStage("Connected (offline)");
           showToast("Connection slow — using offline profile", "info");
         }, 8000);
 
-        initUser(
-          u.uid,
-          u.displayName || "Space Traveler",
-          u.email || "",
-          u.photoURL || "\u{1F30C}"
-        )
-          .then(p => {
+        initUser(u.uid, u.displayName || "Space Traveler", u.email || "", u.photoURL || "\u{1F30C}")
+          .then((p) => {
             clearTimeout(safetyTimeout);
             clearTimeout(helpTimer);
             setProfile(p);
@@ -257,7 +239,7 @@ function AppInner() {
             setLoadingStage("Ready!");
 
             claimDailyReward(u.uid, p)
-              .then(reward => {
+              .then((reward) => {
                 if (reward) {
                   showToast(
                     `Daily reward: +${reward.coins} coins! (Day ${reward.streak} streak)`,
@@ -277,7 +259,7 @@ function AppInner() {
             } catch {}
 
             getAutoEntryRoom()
-              .then(async autoRoom => {
+              .then(async (autoRoom) => {
                 if (autoRoom) {
                   try {
                     const { ref, get } = await import("firebase/database");
@@ -285,7 +267,7 @@ function AppInner() {
                     if (roomSnap.exists()) {
                       const room = { ...roomSnap.val(), id: autoRoom } as Room;
                       setActiveRoom(room);
-                      changePage("rooms");
+                      setPage("rooms");
                     }
                   } catch {}
                 }
@@ -295,7 +277,7 @@ function AppInner() {
           .catch(() => {
             clearTimeout(safetyTimeout);
             clearTimeout(helpTimer);
-            setProfile(prev => prev || makeFallbackProfile(u));
+            setProfile((prev) => prev || makeFallbackProfile(u));
             setAuthLoading(false);
             setLoadingStage("Connected (offline)");
             showToast("Connection error — using offline profile", "info");
@@ -330,7 +312,7 @@ function AppInner() {
     };
   }, []);
 
-  const unreadNotifCount = notifications.filter(n => !n.read).length;
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
 
   const handleCreateRoom = async () => {
     if (!profile) return;
@@ -355,7 +337,6 @@ function AppInner() {
     }
   };
 
-  // ✅ FIXED: Same tab click par kuch nahi hoga + no pageKey remount
   const changePage = (p: NavPage) => {
     if (p === page && !subPage && !viewedProfile) return;
     if (p !== "chats") {
@@ -391,7 +372,6 @@ function AppInner() {
     backgroundColor: "#EAE6FF",
   };
 
-  // ==================== LOADING SCREEN ====================
   if (authLoading) {
     return (
       <div className="app-wrapper" style={bgStyle}>
@@ -448,9 +428,6 @@ function AppInner() {
             >
               <p style={{ fontSize: 12, color: "#4c1d95", fontWeight: 700, margin: "0 0 10px 0" }}>
                 ⚠️ Loading is taking longer than usual.
-              </p>
-              <p style={{ fontSize: 11, color: "#6d28d9", margin: "0 0 12px 0" }}>
-                Connection is slow or offline. You can continue in offline mode.
               </p>
               <div style={{ display: "flex", gap: 8, flexDirection: "column" }}>
                 <button
@@ -516,7 +493,6 @@ function AppInner() {
     );
   }
 
-  // ==================== AUTH PAGE ====================
   if (!fbUser || !profile) {
     return (
       <div className="app-wrapper" style={bgStyle}>
@@ -527,7 +503,6 @@ function AppInner() {
     );
   }
 
-  // ==================== BANNED ====================
   if (isUserBanned(profile)) {
     const banRemaining = getBanTimeRemaining(profile);
     return (
@@ -536,7 +511,6 @@ function AppInner() {
           className="app-container"
           style={{
             display: "flex",
-            flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
             minHeight: "100vh",
@@ -546,33 +520,34 @@ function AppInner() {
         >
           <div
             style={{
-              background: "linear-gradient(135deg, rgba(40,10,20,0.95), rgba(26,15,46,0.98))",
+              background: "rgba(255,255,255,0.9)",
               border: "2px solid rgba(255,60,60,0.3)",
               borderRadius: 24,
               padding: "40px 28px",
               maxWidth: 360,
               width: "100%",
+              color: "#1B1638",
             }}
           >
             <div style={{ fontSize: 56, marginBottom: 16 }}>🚫</div>
-            <h2 style={{ fontSize: 22, fontWeight: 900, color: "#ff4444", marginBottom: 8 }}>
+            <h2 style={{ fontSize: 22, fontWeight: 900, color: "#dc2626", marginBottom: 8 }}>
               Account Suspended
             </h2>
-            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.7)", lineHeight: 1.6, marginBottom: 20 }}>
+            <p style={{ fontSize: 13, color: "rgba(27,22,56,0.7)", lineHeight: 1.6, marginBottom: 20 }}>
               Your account has been suspended due to a violation of our community guidelines.
             </p>
             {banRemaining && (
               <div
                 style={{
-                  background: "rgba(255,60,60,0.1)",
+                  background: "rgba(255,60,60,0.08)",
                   border: "1px solid rgba(255,60,60,0.2)",
                   borderRadius: 12,
                   padding: "12px 16px",
                   marginBottom: 20,
                 }}
               >
-                <p style={{ fontSize: 11, color: "rgba(255,150,150,0.8)", marginBottom: 4 }}>Ban Duration</p>
-                <p style={{ fontSize: 15, fontWeight: 700, color: "#ff6666" }}>{banRemaining}</p>
+                <p style={{ fontSize: 11, color: "#dc2626", marginBottom: 4 }}>Ban Duration</p>
+                <p style={{ fontSize: 15, fontWeight: 700, color: "#dc2626" }}>{banRemaining}</p>
               </div>
             )}
             <button
@@ -584,7 +559,7 @@ function AppInner() {
                 borderRadius: 14,
                 background: "rgba(255,60,60,0.15)",
                 border: "1px solid rgba(255,60,60,0.3)",
-                color: "#ff6666",
+                color: "#dc2626",
                 fontWeight: 700,
                 fontSize: 14,
                 cursor: "pointer",
@@ -598,7 +573,6 @@ function AppInner() {
     );
   }
 
-  // ==================== MAINTENANCE ====================
   if (maintenance?.enabled && !checkSuperAdmin(profile)) {
     return (
       <div className="app-wrapper" style={bgStyle}>
@@ -620,19 +594,17 @@ function AppInner() {
     );
   }
 
-  // ==================== USER SETUP ====================
   if (profile.profileCompleted === false) {
     return (
       <div className="app-wrapper" style={bgStyle}>
         <UserSetupPage
           user={fbUser}
-          onComplete={() => setProfile(prev => (prev ? { ...prev, profileCompleted: true } : prev))}
+          onComplete={() => setProfile((prev) => (prev ? { ...prev, profileCompleted: true } : prev))}
         />
       </div>
     );
   }
 
-  // ==================== EDIT PROFILE ====================
   if (showEdit) {
     return (
       <div className="app-wrapper" style={bgStyle}>
@@ -649,7 +621,6 @@ function AppInner() {
     changePage("rooms");
   };
 
-  // ==================== ACTIVE VOICE ROOM ====================
   if (activeRoom && !isPipMode) {
     return (
       <div className="app-wrapper">
@@ -696,7 +667,7 @@ function AppInner() {
             onLeave={handleRoomLeave}
             onMinimize={() => setIsPipMode(true)}
             enteredPassword={(activeRoom as any)._enteredPassword}
-            onMessage={uid => {
+            onMessage={(uid) => {
               setActiveRoom(null);
               setChatTargetUid(uid);
               changePage("chats");
@@ -765,9 +736,7 @@ function AppInner() {
           >
             <span style={{ fontSize: 14 }}>{browserOffline ? "📡" : "🔄"}</span>
             <span style={{ fontSize: 12, fontWeight: 700, color: "#fff" }}>
-              {browserOffline
-                ? "No internet connection — reconnecting…"
-                : "Reconnecting to server…"}
+              {browserOffline ? "No internet connection — reconnecting…" : "Reconnecting to server…"}
             </span>
           </div>
         )}
@@ -836,7 +805,7 @@ function AppInner() {
             <span className="global-alert-icon">📢</span>
             <div className="global-alert-scroll-wrap">
               <div className="global-alert-scroll">
-                {globalAlerts.map(a => (
+                {globalAlerts.map((a) => (
                   <span key={a.id} className="global-alert-text">
                     {a.message}
                   </span>
@@ -846,15 +815,30 @@ function AppInner() {
           </div>
         )}
 
-        {/* ✅ Persistent mounted main tabs (no refresh on switch/click) */}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          <div style={{ flex: 1, display: page === "home" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
+        {/* Persistent main tabs */}
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            paddingBottom: "calc(92px + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              display: page === "home" ? "flex" : "none",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
             <HomePage
               user={profile}
               onJoinRoom={joinRoom}
               onCreateRoom={handleCreateRoom}
-              onViewProfile={p => setViewedProfile(p)}
-              onOpenSubPage={sub => {
+              onViewProfile={(p) => setViewedProfile(p)}
+              onOpenSubPage={(sub) => {
                 if (sub === "notifications") changePage("notifications");
                 else if (sub === "search") changePage("search");
                 else setSubPage(sub);
@@ -864,32 +848,61 @@ function AppInner() {
             />
           </div>
 
-          <div style={{ flex: 1, display: page === "explore" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
+          <div
+            style={{
+              flex: 1,
+              display: page === "explore" ? "flex" : "none",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
             <ExplorePage
               user={profile}
-              onMessage={uid => {
+              onMessage={(uid) => {
                 setChatTargetUid(uid);
                 changePage("chats");
               }}
-              onNavigate={p => changePage(p as NavPage)}
+              onNavigate={(p) => changePage(p as NavPage)}
             />
           </div>
 
-          <div style={{ flex: 1, display: page === "rooms" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
+          <div
+            style={{
+              flex: 1,
+              display: page === "rooms" ? "flex" : "none",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
             <RoomsPage user={profile} onJoinRoom={joinRoom} />
           </div>
 
-          <div style={{ flex: 1, display: page === "chats" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
+          <div
+            style={{
+              flex: 1,
+              display: page === "chats" ? "flex" : "none",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
             <ChatsPage
               user={profile}
               initialChatUid={chatTargetUid}
               onChatActive={setChatActive}
+              onInitialChatHandled={() => setChatTargetUid(null)}
               onNewChat={() => changePage("search")}
               onExploreRooms={() => changePage("rooms")}
             />
           </div>
 
-          <div style={{ flex: 1, display: page === "mine" ? "flex" : "none", flexDirection: "column", overflow: "hidden" }}>
+          <div
+            style={{
+              flex: 1,
+              display: page === "mine" ? "flex" : "none",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
             <ProfilePage
               user={profile}
               onUpdate={setProfile}
@@ -898,7 +911,7 @@ function AppInner() {
                 setProfile(null);
               }}
               onEditProfile={() => setShowEdit(true)}
-              onMessage={uid => {
+              onMessage={(uid) => {
                 setChatTargetUid(uid);
                 changePage("chats");
               }}
@@ -910,13 +923,12 @@ function AppInner() {
             />
           </div>
 
-          {/* Sub / extra pages */}
           {page === "moment" && <div>Moments Page (Coming Soon)</div>}
           {page === "notifications" && (
             <NotificationPage
               user={profile}
               notifications={notifications}
-              onMessage={uid => {
+              onMessage={(uid) => {
                 setChatTargetUid(uid);
                 changePage("chats");
               }}
@@ -926,7 +938,7 @@ function AppInner() {
           {page === "search" && (
             <SearchPage
               user={profile}
-              onMessage={uid => {
+              onMessage={(uid) => {
                 setChatTargetUid(uid);
                 changePage("chats");
               }}
@@ -953,13 +965,13 @@ function AppInner() {
           )}
         </div>
 
-        {/* ✅ Clean white glass bottom nav, no pink Bottembar.jpg, no duplicate labels */}
+        {/* Clean white frosted bottom nav */}
         {!chatActive && isMainTab && !subPage && (
           <nav
             className="bottom-nav"
             style={{
               position: "fixed",
-              bottom: 12,
+              bottom: "calc(12px + env(safe-area-inset-bottom, 0px))",
               left: 14,
               right: 14,
               maxWidth: 400,
@@ -979,7 +991,7 @@ function AppInner() {
               overflow: "visible",
             }}
           >
-            {NAV.map(item => {
+            {NAV.map((item) => {
               const active = page === item.id;
               const isCenter = item.id === "rooms";
 
@@ -1065,7 +1077,7 @@ function AppInner() {
             profile={viewedProfile}
             currentUser={profile}
             onClose={() => setViewedProfile(null)}
-            onMessage={uid => {
+            onMessage={(uid) => {
               setViewedProfile(null);
               setChatTargetUid(uid);
               changePage("chats");
@@ -1095,7 +1107,7 @@ function AppInner() {
                 borderRadius: 20,
                 border: "1px solid rgba(108,92,231,0.2)",
               }}
-              onClick={e => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
             >
               <h3 style={{ fontSize: 16, fontWeight: 900, marginBottom: 4, textAlign: "center", color: "#fff" }}>
                 🔒 Password Required
@@ -1108,7 +1120,7 @@ function AppInner() {
                 type="password"
                 placeholder="Room password"
                 value={passwordPrompt.pwd}
-                onChange={e => setPasswordPrompt({ ...passwordPrompt, pwd: e.target.value })}
+                onChange={(e) => setPasswordPrompt({ ...passwordPrompt, pwd: e.target.value })}
                 style={{ marginBottom: 12 }}
                 autoFocus
               />
@@ -1159,7 +1171,7 @@ function AppInner() {
                 onLeave={handleRoomLeave}
                 onMinimize={() => {}}
                 enteredPassword={(activeRoom as any)._enteredPassword}
-                onMessage={uid => {
+                onMessage={(uid) => {
                   setActiveRoom(null);
                   setIsPipMode(false);
                   setChatTargetUid(uid);
@@ -1236,10 +1248,7 @@ function ChatBadge({ uid }: { uid: string }) {
   const [count, setCount] = useState(0);
   useEffect(() => {
     const unsub = subscribeConversations(uid, (convs: Conversation[]) => {
-      const total = convs.reduce(
-        (sum: number, c) => sum + ((c.unread || {})[uid] || 0),
-        0
-      );
+      const total = convs.reduce((sum: number, c) => sum + ((c.unread || {})[uid] || 0), 0);
       setCount(total);
     });
     return unsub;
