@@ -1,10 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { getLevelTier } from "../lib/levelBadge";
 
-/* ─── Compact Lv.X Nameplate (exact aspect ratio, text always inside) ─── */
+/* ─── Compact Nameplate: Badge + Lv.X inside ─── */
 export function LevelNameplate({
   level,
-  width = 120,
+  width = 130,
 }: {
   level: number;
   name?: string;
@@ -14,8 +14,15 @@ export function LevelNameplate({
   const tier = getLevelTier(level);
   const [imgError, setImgError] = useState(false);
 
-  // Aapke badge images ka ratio ~2.95:1 hai (2000x680)
-  const height = Math.round(width / 2.95);
+  // Aapke badges ka ratio ~2.95:1 hai (2000x680)
+  const height = Math.max(28, Math.round(width / 2.95));
+
+  useEffect(() => {
+    setImgError(false);
+    const img = new Image();
+    img.onerror = () => setImgError(true);
+    img.src = tier.badge;
+  }, [tier.badge]);
 
   return (
     <div
@@ -27,68 +34,40 @@ export function LevelNameplate({
         alignItems: "center",
         justifyContent: "flex-end",
         flexShrink: 0,
+        borderRadius: 999,
+        overflow: "hidden",
+        background: !imgError
+          ? `url("${tier.badge}") center / 100% 100% no-repeat`
+          : `linear-gradient(90deg, #1d4ed8, ${tier.color})`,
+        border: imgError ? "2px solid #fbbf24" : "none",
+        boxSizing: "border-box",
+        boxShadow: "0 3px 10px rgba(0,0,0,0.16)",
       }}
     >
-      {!imgError ? (
-        <img
-          src={tier.badge}
-          alt={`Lv.${level}`}
-          onError={() => setImgError(true)}
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            objectFit: "fill",
-            pointerEvents: "none",
-          }}
-        />
-      ) : (
-        <div
-          style={{
-            width: "100%",
-            height: "100%",
-            borderRadius: 999,
-            background: `linear-gradient(90deg, #1d4ed8, ${tier.color})`,
-            border: "2px solid #fbbf24",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            paddingRight: width * 0.09,
-            boxSizing: "border-box",
-          }}
-        >
-          <span style={{ fontSize: Math.max(10, height * 0.3), fontWeight: 900, color: "#fff" }}>
-            Lv.{level}
-          </span>
-        </div>
-      )}
-
-      {!imgError && (
-        <span
-          style={{
-            position: "relative",
-            zIndex: 2,
-            marginRight: width * 0.09,
-            fontSize: Math.max(10, height * 0.3),
-            fontWeight: 900,
-            color: "#fff",
-            textShadow: "0 1px 4px rgba(0,0,0,0.95)",
-            letterSpacing: 0.3,
-            whiteSpace: "nowrap",
-          }}
-        >
-          Lv.{level}
-        </span>
-      )}
+      <span
+        style={{
+          position: "relative",
+          zIndex: 2,
+          marginRight: width * 0.085,
+          fontSize: Math.max(10, Math.round(height * 0.33)),
+          fontWeight: 900,
+          color: "#fff",
+          textShadow: "0 1px 4px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.85)",
+          letterSpacing: 0.2,
+          whiteSpace: "nowrap",
+          lineHeight: 1,
+        }}
+      >
+        Lv.{level}
+      </span>
     </div>
   );
 }
 
-/* ─── Small Corner Badge (Room Seats / Lists) ─── */
+/* ─── Small Badge for Lists / Requests / Admin ─── */
 export function LevelBadgeMini({
   level,
-  size = 18,
+  size = 16,
 }: {
   level: number;
   size?: number;
@@ -108,8 +87,9 @@ export function LevelBadgeMini({
           borderRadius: size / 2,
           background: tier.color,
           color: "#fff",
-          fontSize: Math.max(8, size * 0.45),
+          fontSize: Math.max(8, Math.round(size * 0.45)),
           fontWeight: 900,
+          flexShrink: 0,
         }}
       >
         {level}
@@ -126,8 +106,9 @@ export function LevelBadgeMini({
         width: size,
         height: size,
         objectFit: "contain",
-        filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.5))",
+        filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.45))",
         pointerEvents: "none",
+        flexShrink: 0,
       }}
     />
   );
