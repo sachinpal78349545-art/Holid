@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { getLevelTier } from "../lib/levelBadge";
 
-/* ─── Compact Lv.X Nameplate (Screenshot 2 style) ─── */
+/* ─── Compact Lv.X Nameplate (exact aspect ratio, text always inside) ─── */
 export function LevelNameplate({
   level,
-  width = 112,
+  width = 120,
 }: {
   level: number;
   name?: string;
@@ -14,13 +14,15 @@ export function LevelNameplate({
   const tier = getLevelTier(level);
   const [imgError, setImgError] = useState(false);
 
-  // height ~38px, width ~112px (2.95:1 ratio matching your 2000x680 badges)
+  // Aapke badge images ka ratio ~2.95:1 hai (2000x680)
+  const height = Math.round(width / 2.95);
+
   return (
     <div
       style={{
         position: "relative",
         width,
-        height: 38,
+        height,
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "flex-end",
@@ -37,7 +39,7 @@ export function LevelNameplate({
             inset: 0,
             width: "100%",
             height: "100%",
-            objectFit: "contain",
+            objectFit: "fill",
             pointerEvents: "none",
           }}
         />
@@ -45,19 +47,20 @@ export function LevelNameplate({
         <div
           style={{
             width: "100%",
-            height: 34,
+            height: "100%",
             borderRadius: 999,
             background: `linear-gradient(90deg, #1d4ed8, ${tier.color})`,
             border: "2px solid #fbbf24",
             display: "flex",
             alignItems: "center",
             justifyContent: "flex-end",
-            paddingRight: 12,
+            paddingRight: width * 0.09,
             boxSizing: "border-box",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
           }}
         >
-          <span style={{ fontSize: 12, fontWeight: 900, color: "#fff" }}>Lv.{level}</span>
+          <span style={{ fontSize: Math.max(10, height * 0.3), fontWeight: 900, color: "#fff" }}>
+            Lv.{level}
+          </span>
         </div>
       )}
 
@@ -66,8 +69,8 @@ export function LevelNameplate({
           style={{
             position: "relative",
             zIndex: 2,
-            marginRight: 12,
-            fontSize: 12,
+            marginRight: width * 0.09,
+            fontSize: Math.max(10, height * 0.3),
             fontWeight: 900,
             color: "#fff",
             textShadow: "0 1px 4px rgba(0,0,0,0.95)",
