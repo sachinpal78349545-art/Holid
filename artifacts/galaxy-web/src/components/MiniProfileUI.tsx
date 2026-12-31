@@ -455,7 +455,7 @@ export default function MiniProfileUI({
               flexWrap: "wrap",
             }}
           >
-            <LevelNameplate level={userLevel} width={112} />
+            <LevelNameplate level={userLevel} width={125} />
 
             <span
               style={{
