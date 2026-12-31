@@ -4,7 +4,7 @@ import { getLevelTier } from "../lib/levelBadge";
 /* ─── Compact Nameplate: Badge + Lv.X inside ─── */
 export function LevelNameplate({
   level,
-  width = 130,
+  width = 140,
 }: {
   level: number;
   name?: string;
@@ -14,8 +14,8 @@ export function LevelNameplate({
   const tier = getLevelTier(level);
   const [imgError, setImgError] = useState(false);
 
-  // Aapke badges ka ratio ~2.95:1 hai (2000x680)
-  const height = Math.max(28, Math.round(width / 2.95));
+  // Aapke badge images ka ratio ~2.95:1 hai (2000x680)
+  const height = Math.max(30, Math.round(width / 2.95));
 
   useEffect(() => {
     setImgError(false);
@@ -23,6 +23,31 @@ export function LevelNameplate({
     img.onerror = () => setImgError(true);
     img.src = tier.badge;
   }, [tier.badge]);
+
+  if (imgError) {
+    // Fallback pill agar image load na ho
+    return (
+      <div
+        style={{
+          width,
+          height,
+          borderRadius: 999,
+          background: `linear-gradient(90deg, #1d4ed8, ${tier.color})`,
+          border: "2px solid #fbbf24",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          paddingRight: width * 0.08,
+          boxSizing: "border-box",
+          flexShrink: 0,
+        }}
+      >
+        <span style={{ fontSize: Math.max(10, height * 0.33), fontWeight: 900, color: "#fff" }}>
+          Lv.{level}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -34,22 +59,30 @@ export function LevelNameplate({
         alignItems: "center",
         justifyContent: "flex-end",
         flexShrink: 0,
-        borderRadius: 999,
-        overflow: "hidden",
-        background: !imgError
-          ? `url("${tier.badge}") center / 100% 100% no-repeat`
-          : `linear-gradient(90deg, #1d4ed8, ${tier.color})`,
-        border: imgError ? "2px solid #fbbf24" : "none",
-        boxSizing: "border-box",
-        boxShadow: "0 3px 10px rgba(0,0,0,0.16)",
       }}
     >
+      {/* ✅ mixBlendMode multiply white background ko gayab kar dega (light bg par) */}
+      <img
+        src={tier.badge}
+        alt={`Lv.${level}`}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          pointerEvents: "none",
+          mixBlendMode: "multiply",
+          filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.12))",
+        }}
+      />
+
       <span
         style={{
           position: "relative",
           zIndex: 2,
           marginRight: width * 0.085,
-          fontSize: Math.max(10, Math.round(height * 0.33)),
+          fontSize: Math.max(10, Math.round(height * 0.36)),
           fontWeight: 900,
           color: "#fff",
           textShadow: "0 1px 4px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.85)",
