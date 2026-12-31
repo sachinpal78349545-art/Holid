@@ -1,4 +1,4 @@
-// ProfilePage.tsx – Clean, Unified Quick Actions, Full Admin Panel, Level Badges Fixed
+// ProfilePage.tsx – Fixed Identity Layout + Level Badges + Admin Panel + Moderation
 import React, { useState, useEffect, useCallback } from "react";
 import { signOut } from "firebase/auth";
 import { auth } from "../lib/firebase";
@@ -470,7 +470,7 @@ export default function ProfilePage({
         color: "#1B1638",
       }}
     >
-      {/* HEADER (unchanged as user moved it down already) */}
+      {/* HEADER */}
       <header className="profile-header" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
         <button
           className="profile-header-action" aria-label="Open settings"
@@ -480,11 +480,22 @@ export default function ProfilePage({
         </button>
       </header>
 
-      {/* IDENTITY */}
-      <section className="profile-identity-card" aria-label="Profile identity">
+      {/* IDENTITY (FIXED FLEX LAYOUT) */}
+      <section
+        className="profile-identity-card"
+        aria-label="Profile identity"
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          position: "relative",
+        }}
+      >
         <div
           className="profile-avatar-shell" onClick={onEditProfile} role="button" tabIndex={0}
           onKeyDown={(event) => event.key === "Enter" && onEditProfile()}
+          style={{ flexShrink: 0 }}
         >
           <div className="profile-avatar-ring">
             <div className="profile-avatar-core">
@@ -512,15 +523,37 @@ export default function ProfilePage({
           <span className="profile-avatar-status" aria-label="Online" />
         </div>
 
-        <div className="profile-identity-copy">
-          <h2>{userName}</h2>
+        <div
+          className="profile-identity-copy"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            gap: 4,
+            minWidth: 0,
+            flex: 1,
+            textAlign: "left",
+          }}
+        >
+          <h2 style={{ margin: 0, textAlign: "left" }}>{userName}</h2>
 
-          {/* ✅ Level Badge Nameplate (fixed size & ratio) */}
-          <div style={{ marginTop: 6, marginBottom: 4 }}>
-            <LevelNameplate level={userLevel} width={135} />
+          {/* Level Badge Nameplate */}
+          <div style={{ marginTop: 2, marginBottom: 2 }}>
+            <LevelNameplate level={userLevel} width={140} />
           </div>
 
-          <div className="profile-meta-row">
+          <div
+            className="profile-meta-row"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              flexWrap: "wrap",
+              marginTop: 0,
+              justifyContent: "flex-start",
+            }}
+          >
             <span className="profile-gender-badge">
               {userGender === "Female" ? "♀" : userGender === "Male" ? "♂" : "•"} {userGender}
             </span>
@@ -531,13 +564,22 @@ export default function ProfilePage({
               </span>
             )}
           </div>
-          <button className="profile-id-row" onClick={handleCopyId}>
+          <button
+            className="profile-id-row"
+            onClick={handleCopyId}
+            style={{ marginTop: 0, justifyContent: "flex-start" }}
+          >
             <span>ID: {userIdStr.slice(0, 9)}</span>
             <Copy size={13} />
           </button>
         </div>
 
-        <ChevronRight className="profile-identity-chevron" size={20} strokeWidth={2} />
+        <ChevronRight
+          className="profile-identity-chevron"
+          size={20}
+          strokeWidth={2}
+          style={{ marginLeft: "auto", flexShrink: 0 }}
+        />
       </section>
 
       {/* STATS */}
@@ -841,7 +883,7 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* Viewing Other Profile + Moderation + Level Badges */}
+      {/* Viewing Other Profile */}
       {viewingProfile && (
         <BottomSheet title="Profile" onClose={() => { setViewingProfile(null); setShowBanMenu(false); }}>
           {(() => {
@@ -871,7 +913,6 @@ export default function ProfilePage({
                     )}
                   </div>
 
-                  {/* Mini Level Badge on Avatar Corner */}
                   <div
                     style={{
                       position: "absolute", bottom: -4, left: -4, zIndex: 10,
@@ -888,7 +929,6 @@ export default function ProfilePage({
                 <div style={{ textAlign: "center" }}>
                   <p style={{ fontSize: 18, fontWeight: 900, margin: 0 }}>{vpName}</p>
 
-                  {/* Level Nameplate (fixed width/ratio) */}
                   <div style={{ display: "flex", justifyContent: "center", marginTop: 6 }}>
                     <LevelNameplate level={vpLevel} width={135} />
                   </div>
@@ -1044,7 +1084,7 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* ================= CONSOLIDATED ADMIN PANEL ================= */}
+      {/* ADMIN PANEL */}
       {showAdminPanel && isAdmin && (
         <BottomSheet title="🛡️ Admin Panel" onClose={() => setShowAdminPanel(false)}>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
