@@ -1,4 +1,4 @@
-// ProfilePage.tsx – Clean, Unified Quick Actions, Full Admin Panel, Level Badges Added
+// ProfilePage.tsx – Clean, Unified Quick Actions, Full Admin Panel, Level Badges Fixed
 import React, { useState, useEffect, useCallback } from "react";
 import { signOut } from "firebase/auth";
 import { auth } from "../lib/firebase";
@@ -470,7 +470,7 @@ export default function ProfilePage({
         color: "#1B1638",
       }}
     >
-      {/* HEADER */}
+      {/* HEADER (unchanged as user moved it down already) */}
       <header className="profile-header" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
         <button
           className="profile-header-action" aria-label="Open settings"
@@ -515,9 +515,9 @@ export default function ProfilePage({
         <div className="profile-identity-copy">
           <h2>{userName}</h2>
 
-          {/* ✅ Level Badge Nameplate */}
+          {/* ✅ Level Badge Nameplate (fixed size & ratio) */}
           <div style={{ marginTop: 6, marginBottom: 4 }}>
-            <LevelNameplate level={userLevel} width={190} />
+            <LevelNameplate level={userLevel} width={135} />
           </div>
 
           <div className="profile-meta-row">
@@ -525,9 +525,6 @@ export default function ProfilePage({
               {userGender === "Female" ? "♀" : userGender === "Male" ? "♂" : "•"} {userGender}
             </span>
             <span className="profile-age">{profileAge}</span>
-            <span className="profile-level-chip">
-              <Sparkles size={12} /> Lv.{userLevel}
-            </span>
             {userVip && (
               <span className="profile-vip-chip">
                 <Crown size={11} /> VIP
@@ -751,7 +748,6 @@ export default function ProfilePage({
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <p style={{ fontSize: 14, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 6 }}>
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nm}</span>
-                      {/* ✅ Mini Level Badge */}
                       <LevelBadgeMini level={safeNum((fp as any).level, 1)} size={16} />
                     </p>
                     <p style={{ fontSize: 10, color: fp.online ? "#059669" : "rgba(27,22,56,0.5)", marginTop: 2 }}>
@@ -875,7 +871,7 @@ export default function ProfilePage({
                     )}
                   </div>
 
-                  {/* ✅ Mini Level Badge on Avatar Corner */}
+                  {/* Mini Level Badge on Avatar Corner */}
                   <div
                     style={{
                       position: "absolute", bottom: -4, left: -4, zIndex: 10,
@@ -892,9 +888,9 @@ export default function ProfilePage({
                 <div style={{ textAlign: "center" }}>
                   <p style={{ fontSize: 18, fontWeight: 900, margin: 0 }}>{vpName}</p>
 
-                  {/* ✅ Level Nameplate */}
+                  {/* Level Nameplate (fixed width/ratio) */}
                   <div style={{ display: "flex", justifyContent: "center", marginTop: 6 }}>
-                    <LevelNameplate level={vpLevel} width={180} />
+                    <LevelNameplate level={vpLevel} width={135} />
                   </div>
 
                   <p style={{ fontSize: 11, color: "rgba(27,22,56,0.6)", marginTop: 4 }}>
@@ -1052,7 +1048,6 @@ export default function ProfilePage({
       {showAdminPanel && isAdmin && (
         <BottomSheet title="🛡️ Admin Panel" onClose={() => setShowAdminPanel(false)}>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {/* 1. OFFICIAL PROMOTER */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
               <h3 style={{ fontSize: 14, fontWeight: 800, color: "#6C5CE7", marginBottom: 10 }}>👑 Official Promoter</h3>
               <div style={{ display: "flex", gap: 8, width: "100%" }}>
@@ -1092,7 +1087,6 @@ export default function ProfilePage({
               )}
             </div>
 
-            {/* 2. WALLET / COINS EDITOR */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
               <h3 style={{ fontSize: 14, fontWeight: 800, color: "#059669", marginBottom: 10 }}>💰 Wallet Coins Editor</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1130,7 +1124,6 @@ export default function ProfilePage({
               </div>
             </div>
 
-            {/* 3. GLOBAL ALERT */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
               <h3 style={{ fontSize: 14, fontWeight: 800, color: "#d97706", marginBottom: 10 }}>📢 Global Alert Broadcast</h3>
               <div style={{ display: "flex", gap: 8 }}>
@@ -1167,7 +1160,6 @@ export default function ProfilePage({
               </button>
             </div>
 
-            {/* 4. REPORT QUEUE */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
               <h3 style={{ fontSize: 14, fontWeight: 800, color: "#dc2626", marginBottom: 10 }}>📋 Report Queue</h3>
               <div style={{ display: "flex", gap: 6, marginBottom: 10, overflowX: "auto" }}>
@@ -1226,7 +1218,6 @@ export default function ProfilePage({
               )}
             </div>
 
-            {/* 5. OFFICIAL ROOM MANAGER */}
             <div className="card" style={{ padding: 14, borderRadius: 16 }}>
               <h3 style={{ fontSize: 14, fontWeight: 800, color: "#0284c7", marginBottom: 10 }}>🏠 Official Room Manager</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1282,7 +1273,6 @@ export default function ProfilePage({
               </div>
             </div>
 
-            {/* 6. OFFICIAL GUIDELINES */}
             <button
               className="btn btn-ghost"
               onClick={() => { setShowAdminPanel(false); setShowOfficialRules(true); }}
@@ -1293,7 +1283,6 @@ export default function ProfilePage({
         </BottomSheet>
       )}
 
-      {/* Official Guidelines Sheet */}
       {showOfficialRules && (
         <BottomSheet title="📜 Official Guidelines" onClose={() => setShowOfficialRules(false)}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
